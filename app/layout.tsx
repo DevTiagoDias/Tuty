@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Playfair_Display, Lora } from "next/font/google";
 import "./globals.css";
 
@@ -16,6 +16,12 @@ const lora = Lora({
 export const metadata: Metadata = {
   title: "Carta para Tuany",
   description: "Uma mensagem especial",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

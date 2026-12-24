@@ -76,23 +76,41 @@ export class InputHandler {
     }
   };
 
-  private onWindowBlur = () => {
-    // Evita que o personagem continue andando sozinho se trocar de aba ou receber notificação no celular
+  public resetAll() {
     this.state.left = false;
     this.state.right = false;
     this.state.jump = false;
     this.state.jumpBufferTimer = 0;
+  }
+
+  private onWindowBlur = () => {
+    // Evita que o personagem continue andando sozinho se trocar de aba ou receber notificação no celular
+    this.resetAll();
+  };
+
+  private onVisibilityChange = () => {
+    if (document.hidden) {
+      this.resetAll();
+    }
+  };
+
+  private onPageHide = () => {
+    this.resetAll();
   };
 
   public attach() {
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onWindowBlur);
+    window.addEventListener("pagehide", this.onPageHide);
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
   }
 
   public detach() {
     window.removeEventListener("keydown", this.onKeyDown);
-    window.addEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onWindowBlur);
+    window.removeEventListener("pagehide", this.onPageHide);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
   }
 }

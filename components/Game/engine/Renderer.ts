@@ -10,13 +10,30 @@ export const GAME_VIEW = { width: 800, height: 400 } as const;
 
 const PLAYER_SRC = "/sprites/player_sheet.png";
 const PROPS_SRC = "/sprites/partner_goal.png";
-const BG_SRC = "/sprites/bg_roses.png";
+const BG_RUINS_SRC = "/sprites/bg_ruins.png";
+const BG_ROSES_SRC = "/sprites/bg_roses_layer.png";
 
 /** Ordem dos objetos em partner_goal.png (da esquerda para a direita). */
 const PROP = { BLOCK: 0, BUSH: 1, HEART: 2, ARCH: 3 } as const;
 
 /** Altura (px lógicos) da personagem parada. As outras poses usam a mesma escala. */
 const PLAYER_HEIGHT = 52;
+
+/** Tamanho lógico de cada pixel da pixel art do céu (sol, nuvens e estrelas). */
+const SKY_PIXEL = 2;
+
+/** Matriz de Bayer 4x4 normalizada [0, 1) para dithering retrô no céu. */
+const BAYER_4 = [
+  [0 / 16, 8 / 16, 2 / 16, 10 / 16],
+  [12 / 16, 4 / 16, 14 / 16, 6 / 16],
+  [3 / 16, 11 / 16, 1 / 16, 9 / 16],
+  [15 / 16, 7 / 16, 13 / 16, 5 / 16],
+] as const;
+
+interface CloudSpritePair {
+  base: HTMLCanvasElement;
+  rim: HTMLCanvasElement;
+}
 
 interface Particle {
   x: number;
@@ -65,6 +82,8 @@ export class Renderer {
   private static outlines = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
   private static ambient: Ambient[] | null = null;
   private static frontPetals: Ambient[] | null = null;
+  private static pixelSunFrames: HTMLCanvasElement[] | null = null;
+  private static pixelCloudSprites: CloudSpritePair[] | null = null;
 
   /** Opcional: chame ao trocar de fase para limpar partículas. */
   static reset() {
@@ -90,7 +109,10 @@ export class Renderer {
     this.lastNow = now;
     this.time += dt;
 
-    AssetManager.preload({ sheets: [PLAYER_SRC, PROPS_SRC], images: [BG_SRC] });
+    AssetManager.preload({
+      sheets: [PLAYER_SRC, PROPS_SRC],
+      images: [BG_RUINS_SRC, BG_ROSES_SRC],
+    });
 
     // ---- escala: o jogo sempre pensa em 800x400, o canvas pode ter mais pixels ----
     const rs = canvas.width / GAME_VIEW.width;
@@ -112,7 +134,7 @@ export class Renderer {
     this.updateEffects(dt, level, player, allCollected);
 
     // 1. Cenário (fundo)
-    this.drawBackground(ctx, camX);
+    this.drawBackground(ctx, camX, level);
     this.drawMidground(ctx, camX);
     this.drawAmbient(ctx, camX, this.ambient ?? (this.ambient = this.makeAmbient(30)), 1);
 
@@ -364,28 +386,513 @@ export class Renderer {
   /*  Cenário                                                          */
   /* ================================================================ */
 
-  private static drawBackground(ctx: CanvasRenderingContext2D, camX: number) {
+  private static drawBackground(
+    ctx: CanvasRenderingContext2D,
+    camX: number,
+    level: LevelConfig
+  ) {
     const W = GAME_VIEW.width;
     const H = GAME_VIEW.height;
-    const img = AssetManager.getRawImage(BG_SRC);
+    const progress = Math.min(
+      1,
+      Math.max(0, camX / Math.max(1, level.worldWidth - W))
+    );
 
-    if (!img) {
-      const grad = ctx.createLinearGradient(0, 0, 0, H);
-      grad.addColorStop(0, "#2e1065");
-      grad.addColorStop(0.55, "#be185d");
-      grad.addColorStop(1, "#f97316");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, W, H);
-      return;
+    // 1. Céu em gradiente (variação sutil por fase) + estrelas discretas (0.00x–0.02x)
+    const { sunX, sunY } = this.getSunPosition(camX, level, progress);
+    this.drawSky(ctx, camX, level, sunX);
+
+    // 2. Sol em pixel art (único na fase, parallax 0.045x + leve descida)
+    this.drawParallaxSun(ctx, sunX, sunY);
+
+    // 3. Nuvens em duas camadas de profundidade (0.08x e 0.13x + deriva contínua)
+    this.drawParallaxClouds(ctx, camX, sunX, sunY);
+
+    // 4. Colinas, gazebos e arcos recortados (0.20x) — o sol brilha por trás dos arcos
+    this.drawTiledLayer(ctx, BG_RUINS_SRC, camX * 0.2);
+
+    // 5. Névoa atmosférica + vazamento suave da luz do sol sobre os arcos
+    this.drawAtmosphericHaze(ctx, sunX, sunY);
+
+    // 6. Jardim de rosas em primeiro plano (0.38x)
+    this.drawTiledLayer(ctx, BG_ROSES_SRC, camX * 0.38);
+
+    // 7. Véu: escurece levemente a parte de baixo, onde ficam plataformas e personagem
+    const veil = ctx.createLinearGradient(0, 0, 0, H);
+    veil.addColorStop(0, "rgba(20, 8, 40, 0.04)");
+    veil.addColorStop(0.55, "rgba(20, 8, 40, 0.16)");
+    veil.addColorStop(1, "rgba(14, 4, 28, 0.40)");
+    ctx.fillStyle = veil;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  private static getSunPosition(
+    camX: number,
+    level: LevelConfig,
+    progress: number
+  ): { sunX: number; sunY: number } {
+    const levelOffset = Math.min(3, Math.max(0, level.id - 1));
+    const baseSunY = 168 + levelOffset * 6;
+    // Sem snap(): movimento contínuo para o sol deslizar suavemente por trás dos arcos
+    return {
+      sunX: 450 - camX * 0.045,
+      sunY: baseSunY + progress * 16,
+    };
+  }
+
+  private static drawSky(
+    ctx: CanvasRenderingContext2D,
+    camX: number,
+    level: LevelConfig,
+    sunX: number
+  ) {
+    const W = GAME_VIEW.width;
+    const H = GAME_VIEW.height;
+
+    const palettes: Record<number, [string, string, string, string, string]> = {
+      1: ["#2a0f5c", "#7e226e", "#d94f6e", "#f78852", "#fdc872"],
+      2: ["#281054", "#8a236b", "#e14a7c", "#f97a58", "#fdb972"],
+      3: ["#220d4a", "#6e1f6e", "#be3d78", "#eb6a6b", "#f8a978"],
+      4: ["#1d093d", "#5e1a66", "#aa2e6e", "#db5269", "#f49876"],
+    };
+    const stops = palettes[level.id] ?? palettes[1];
+
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, stops[0]);
+    grad.addColorStop(0.28, stops[1]);
+    grad.addColorStop(0.54, stops[2]);
+    grad.addColorStop(0.76, stops[3]);
+    grad.addColorStop(1, stops[4]);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Estrelinhas em pixel art no topo do céu, sumindo perto do brilho do sol
+    const t = this.time;
+    const span = W + 60;
+    for (let i = 0; i < 36; i++) {
+      const sx = this.mod(this.hash(i, 41) * span - camX * 0.02, span) - 30;
+      const sy = 8 + this.hash(i, 42) * 118;
+      const sunFade = Math.min(1, Math.max(0, (Math.abs(sx - sunX) - 70) / 170));
+      const altFade = Math.max(0, 1 - sy / 132);
+      const twinkle = 0.45 + 0.55 * Math.sin(t * (1.2 + this.hash(i, 43) * 1.8) + i * 2.1);
+      const alpha = sunFade * altFade * twinkle * 0.72;
+      if (alpha <= 0.03) continue;
+
+      const x = Math.round(sx);
+      const y = Math.round(sy);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = "#fff7ed";
+      if (this.hash(i, 44) > 0.78) {
+        ctx.fillRect(x, y - 1, 1, 3);
+        ctx.fillRect(x - 1, y, 3, 1);
+      } else {
+        ctx.fillRect(x, y, SKY_PIXEL, SKY_PIXEL);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private static getPixelSunFrames(): HTMLCanvasElement[] {
+    if (this.pixelSunFrames) return this.pixelSunFrames;
+
+    const artW = 200;
+    const artH = 140;
+    const cx = 100;
+    const cy = 70;
+    const frames: HTMLCanvasElement[] = [];
+
+    for (let frameIdx = 0; frameIdx < 4; frameIdx++) {
+      const canvas = document.createElement("canvas");
+      canvas.width = artW;
+      canvas.height = artH;
+      const c = canvas.getContext("2d")!;
+      const img = c.createImageData(artW, artH);
+      const data = img.data;
+
+      const setPx = (px: number, py: number, r: number, g: number, b: number, a: number) => {
+        if (px < 0 || px >= artW || py < 0 || py >= artH) return;
+        const i = (py * artW + px) * 4;
+        data[i] = r;
+        data[i + 1] = g;
+        data[i + 2] = b;
+        data[i + 3] = a;
+      };
+
+      for (let py = 0; py < artH; py++) {
+        const dy = py - cy;
+        const bayerRow = BAYER_4[py & 3];
+
+        for (let px = 0; px < artW; px++) {
+          const dx = px - cx;
+          const dist = Math.hypot(dx, dy);
+          const bayer = bayerRow[px & 3];
+
+          // Camada A: corona com dithering Bayer 4x4 e 8 raios em pixel art
+          if (dist > 15.2 && dist <= 66) {
+            let g = Math.max(0, 1 - (dist - 15) / 50);
+            const angle = Math.atan2(dy, dx);
+            const ray = Math.max(0, Math.cos(angle * 8));
+            g += 0.16 * Math.pow(ray, 3) * Math.max(0, 1 - dist / 64);
+
+            const d = g + (bayer - 0.5) * 0.23;
+            if (d > 0.74) {
+              setPx(px, py, 254, 240, 138, 220);
+            } else if (d > 0.5) {
+              setPx(px, py, 253, 206, 82, 165);
+            } else if (d > 0.28) {
+              setPx(px, py, 251, 146, 60, 112);
+            } else if (d > 0.11) {
+              setPx(px, py, 244, 96, 130, 68);
+            }
+          }
+
+          // Camada B: faixas horizontais retrô de pôr do sol ao redor do disco
+          if (Math.abs(dy) <= 24 && py % 3 === 0 && dist > 15.2) {
+            const halfSpan = Math.round(54 * Math.exp(-(dy * dy) / 250));
+            const adx = Math.abs(dx);
+            if (adx <= halfSpan - 6) {
+              if (Math.abs(dy) <= 12) {
+                setPx(px, py, 254, 234, 138, 190);
+              } else {
+                setPx(px, py, 253, 186, 116, 145);
+              }
+            } else {
+              const shimmer = ((frameIdx + Math.abs(dy)) % 4) - 1;
+              if (adx >= halfSpan - 3 + shimmer && adx <= halfSpan - 1 + shimmer) {
+                setPx(px, py, 254, 243, 160, 180);
+              }
+            }
+          }
+
+          // Camada C: disco solar pixelado nítido (sem suavização/anti-aliasing)
+          if (dist <= 15.2) {
+            if (dist < 11.8) {
+              setPx(px, py, 255, 255, 248, 255);
+            } else if (dist < 13.8) {
+              const bevel = (dist - 11.8) / 2.0;
+              if (bevel > bayer) {
+                setPx(px, py, 254, 240, 138, 255);
+              } else {
+                setPx(px, py, 255, 255, 248, 255);
+              }
+            } else {
+              setPx(px, py, 253, 212, 68, 255);
+            }
+          }
+        }
+      }
+
+      c.putImageData(img, 0, 0);
+      frames.push(canvas);
     }
 
-    // Mantém a proporção original (antes a imagem era esticada para 2:1)
+    this.pixelSunFrames = frames;
+    return frames;
+  }
+
+  private static drawParallaxSun(
+    ctx: CanvasRenderingContext2D,
+    sunX: number,
+    sunY: number
+  ) {
+    // Calor sutil no horizonte por trás do sol em pixel art
+    const ambientGlow = ctx.createRadialGradient(sunX, sunY, 24, sunX, sunY, 230);
+    ambientGlow.addColorStop(0, "rgba(253, 206, 92, 0.22)");
+    ambientGlow.addColorStop(0.5, "rgba(251, 146, 60, 0.10)");
+    ambientGlow.addColorStop(1, "rgba(244, 114, 182, 0)");
+    ctx.fillStyle = ambientGlow;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 230, 0, Math.PI * 2);
+    ctx.fill();
+
+    const frames = this.getPixelSunFrames();
+    const frame = frames[Math.floor(this.time * 2.5) % frames.length];
+    const dw = frame.width * SKY_PIXEL;
+    const dh = frame.height * SKY_PIXEL;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(frame, Math.round(sunX - dw / 2), Math.round(sunY - dh / 2), dw, dh);
+    ctx.restore();
+  }
+
+  private static getPixelCloudSprites(): CloudSpritePair[] {
+    if (this.pixelCloudSprites) return this.pixelCloudSprites;
+
+    const sprites: CloudSpritePair[] = [];
+    for (let v = 0; v < 6; v++) {
+      const artW = 88 + Math.floor(this.hash(v + 300, 1) * 32);
+      const artH = 34 + Math.floor(this.hash(v + 300, 2) * 12);
+      const peakT =
+        v % 2 === 0
+          ? 0.32 + this.hash(v + 300, 3) * 0.1
+          : 0.68 - this.hash(v + 300, 3) * 0.1;
+      const litDirX = v % 2 === 0 ? 0.45 : -0.45;
+      const puffCount = 7 + Math.floor(this.hash(v + 300, 4) * 3);
+
+      const puffs: { cx: number; cy: number; rx: number; ry: number }[] = [];
+      for (let p = 0; p < puffCount; p++) {
+        const tP = puffCount === 1 ? 0.5 : p / (puffCount - 1);
+        const dPeak = Math.abs(tP - peakT);
+        const env = Math.max(0.22, Math.exp(-(dPeak * dPeak) / 0.14));
+        const pcx = 14 + tP * (artW - 28) + (this.hash(v + 300, p + 10) - 0.5) * 6;
+        const rx = 6 + env * 8 + this.hash(v + 300, p + 20) * 3.5;
+        const ry = 4 + env * 8.5 + this.hash(v + 300, p + 30) * 2.5;
+        const pcy =
+          artH * 0.62 - env * (artH * 0.18) + (this.hash(v + 300, p + 40) - 0.5) * 4.5;
+        puffs.push({ cx: pcx, cy: pcy, rx, ry });
+      }
+
+      // Caudas horizontais finas nas pontas externas para silhueta natural de pôr do sol
+      const tailSide = v % 2 === 0 ? 1 : -1;
+      const wisp1X = tailSide > 0 ? artW - 20 : 20;
+      const wisp2X = tailSide > 0 ? artW - 12 : 12;
+      puffs.push({
+        cx: wisp1X,
+        cy: artH * 0.64 + (this.hash(v + 300, 50) - 0.5) * 3,
+        rx: 9 + this.hash(v + 300, 51) * 5,
+        ry: 2.2 + this.hash(v + 300, 52) * 0.8,
+      });
+      puffs.push({
+        cx: wisp2X,
+        cy: artH * 0.56 + (this.hash(v + 300, 53) - 0.5) * 3,
+        rx: 9 + this.hash(v + 300, 54) * 5,
+        ry: 2.2 + this.hash(v + 300, 55) * 0.8,
+      });
+      // Pequeno filete solto além da ponta da cauda (~5x2)
+      const tipX = tailSide > 0 ? artW - 4 : 4;
+      puffs.push({
+        cx: tipX,
+        cy: artH * 0.6 + (this.hash(v + 300, 56) - 0.5) * 3,
+        rx: 2.6,
+        ry: 1.15,
+      });
+
+      const inside = new Uint8Array(artW * artH);
+      for (let py = 0; py < artH; py++) {
+        for (let px = 0; px < artW; px++) {
+          for (const puff of puffs) {
+            const nx = (px - puff.cx) / puff.rx;
+            const ny = (py - puff.cy) / puff.ry;
+            if (nx * nx + ny * ny <= 1) {
+              inside[py * artW + px] = 1;
+              break;
+            }
+          }
+        }
+      }
+
+      const baseCanvas = document.createElement("canvas");
+      baseCanvas.width = artW;
+      baseCanvas.height = artH;
+      const bctx = baseCanvas.getContext("2d")!;
+      const bimg = bctx.createImageData(artW, artH);
+      const bdata = bimg.data;
+
+      const rimCanvas = document.createElement("canvas");
+      rimCanvas.width = artW;
+      rimCanvas.height = artH;
+      const rctx = rimCanvas.getContext("2d")!;
+      const rimg = rctx.createImageData(artW, artH);
+      const rdata = rimg.data;
+
+      for (let py = 0; py < artH; py++) {
+        const bayerRow = BAYER_4[py & 3];
+        for (let px = 0; px < artW; px++) {
+          const cell = py * artW + px;
+          if (!inside[cell]) continue;
+
+          const isEdge =
+            px === 0 ||
+            px === artW - 1 ||
+            py === 0 ||
+            py === artH - 1 ||
+            !inside[cell - 1] ||
+            !inside[cell + 1] ||
+            !inside[cell - artW] ||
+            !inside[cell + artW];
+
+          // Normal média ponderada pelos puffs que cobrem este pixel (sombreado 3D curvo)
+          let sumNx = 0;
+          let sumNy = 0;
+          let sumW = 0;
+          for (const puff of puffs) {
+            const nx = (px - puff.cx) / puff.rx;
+            const ny = (py - puff.cy) / puff.ry;
+            const d2 = nx * nx + ny * ny;
+            if (d2 <= 1) {
+              const w = Math.max(0.05, 1 - d2);
+              sumNx += nx * w;
+              sumNy += ny * w;
+              sumW += w;
+            }
+          }
+          const avgNx = sumW > 0 ? sumNx / sumW : 0;
+          const avgNy = sumW > 0 ? sumNy / sumW : 0;
+          const shade = Math.max(
+            0,
+            Math.min(
+              1,
+              0.48 + avgNx * litDirX * 0.28 + avgNy * 0.42 - (py / artH - 0.5) * 0.08
+            )
+          );
+          const d = shade + (bayerRow[px & 3] - 0.5) * 0.15;
+          const idx = cell * 4;
+
+          if (d < 0.36) {
+            bdata[idx] = 110;
+            bdata[idx + 1] = 44;
+            bdata[idx + 2] = 126;
+            bdata[idx + 3] = isEdge ? 175 : 215;
+          } else if (d < 0.58) {
+            bdata[idx] = 162;
+            bdata[idx + 1] = 58;
+            bdata[idx + 2] = 122;
+            bdata[idx + 3] = isEdge ? 185 : 220;
+          } else if (d < 0.76) {
+            bdata[idx] = 218;
+            bdata[idx + 1] = 92;
+            bdata[idx + 2] = 112;
+            bdata[idx + 3] = isEdge ? 195 : 225;
+          } else {
+            bdata[idx] = 248;
+            bdata[idx + 1] = 156;
+            bdata[idx + 2] = 104;
+            bdata[idx + 3] = isEdge ? 205 : 232;
+          }
+
+          if (d >= 0.72 && (isEdge || d >= 0.82)) {
+            rdata[idx] = 254;
+            rdata[idx + 1] = 224;
+            rdata[idx + 2] = 132;
+            rdata[idx + 3] = isEdge ? 235 : 170;
+          }
+        }
+      }
+
+      bctx.putImageData(bimg, 0, 0);
+      rctx.putImageData(rimg, 0, 0);
+      sprites.push({ base: baseCanvas, rim: rimCanvas });
+    }
+
+    this.pixelCloudSprites = sprites;
+    return sprites;
+  }
+
+  private static drawParallaxClouds(
+    ctx: CanvasRenderingContext2D,
+    camX: number,
+    sunX: number,
+    sunY: number
+  ) {
+    const W = GAME_VIEW.width;
+    const t = this.time;
+    const sprites = this.getPixelCloudSprites();
+    const layers = [
+      {
+        count: 5,
+        par: 0.08,
+        drift: 2.2,
+        yMin: 18,
+        yMax: 92,
+        alphaMin: 0.52,
+        alphaMax: 0.68,
+        seed: 70,
+        span: W + 340,
+      },
+      {
+        count: 4,
+        par: 0.13,
+        drift: 3.8,
+        yMin: 56,
+        yMax: 136,
+        alphaMin: 0.62,
+        alphaMax: 0.78,
+        seed: 130,
+        span: W + 380,
+      },
+    ];
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+
+    for (const layer of layers) {
+      const scroll = camX * layer.par + t * layer.drift;
+      for (let i = 0; i < layer.count; i++) {
+        const s = layer.seed + i;
+        const pair = sprites[(i + (layer.seed === 130 ? 3 : 0)) % sprites.length];
+        const dw = pair.base.width * SKY_PIXEL;
+        const dh = pair.base.height * SKY_PIXEL;
+        const baseX = (i / layer.count) * layer.span + this.hash(s, 1) * 90;
+        const cx = this.mod(baseX - scroll, layer.span) - 170;
+        const cy = layer.yMin + this.hash(s, 2) * (layer.yMax - layer.yMin);
+        const dx = Math.round(cx - dw / 2);
+        const dy = Math.round(cy - dh / 2);
+
+        const dist = Math.hypot(cx - sunX, (cy - sunY) * 1.4);
+        const warmth = Math.max(0.12, Math.min(1, 1 - dist / 390));
+        const alpha =
+          layer.alphaMin + (layer.alphaMax - layer.alphaMin) * (0.35 + 0.65 * warmth);
+
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(pair.base, dx, dy, dw, dh);
+
+        // Realça a borda dourada inferior conforme a nuvem se aproxima do sol
+        if (warmth > 0.2) {
+          ctx.globalAlpha = alpha * warmth * 0.58;
+          ctx.drawImage(pair.rim, dx, dy, dw, dh);
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private static drawAtmosphericHaze(
+    ctx: CanvasRenderingContext2D,
+    sunX: number,
+    sunY: number
+  ) {
+    const W = GAME_VIEW.width;
+
+    // Névoa suave de perspectiva aérea separando ruínas distantes do jardim próximo
+    const haze = ctx.createLinearGradient(0, 155, 0, 265);
+    haze.addColorStop(0, "rgba(251, 146, 120, 0)");
+    haze.addColorStop(0.5, "rgba(251, 146, 120, 0.10)");
+    haze.addColorStop(1, "rgba(76, 29, 95, 0)");
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 155, W, 110);
+
+    // Vazamento discreto da luz solar sobre a borda dos arcos
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    const spill = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 120);
+    spill.addColorStop(0, "rgba(254, 240, 138, 0.08)");
+    spill.addColorStop(0.55, "rgba(251, 146, 60, 0.04)");
+    spill.addColorStop(1, "rgba(251, 146, 60, 0)");
+    ctx.fillStyle = spill;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 120, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private static drawTiledLayer(
+    ctx: CanvasRenderingContext2D,
+    src: string,
+    scroll: number
+  ) {
+    const W = GAME_VIEW.width;
+    const H = GAME_VIEW.height;
+    const img = AssetManager.getRawImage(src);
+    if (!img) return;
+
+    // Mantém a proporção original da camada extraída
     const tileH = H;
     const tileW = Math.round(H * (img.naturalWidth / img.naturalHeight));
-    const baked = AssetManager.getScaledImage(BG_SRC, tileW * this.rs, tileH * this.rs);
+    const baked = AssetManager.getScaledImage(src, tileW * this.rs, tileH * this.rs);
     if (!baked) return;
 
-    const scroll = camX * 0.2;
     const first = Math.floor(scroll / tileW);
     const count = Math.ceil(W / tileW) + 2;
 
@@ -404,14 +911,6 @@ export class Renderer {
       }
       ctx.restore();
     }
-
-    // Véu: escurece levemente a parte de baixo, onde ficam plataformas e personagem
-    const veil = ctx.createLinearGradient(0, 0, 0, H);
-    veil.addColorStop(0, "rgba(20, 8, 40, 0.05)");
-    veil.addColorStop(0.55, "rgba(20, 8, 40, 0.18)");
-    veil.addColorStop(1, "rgba(14, 4, 28, 0.42)");
-    ctx.fillStyle = veil;
-    ctx.fillRect(0, 0, W, H);
   }
 
   /** Fileira de moitas escuras com parallax entre o fundo e as plataformas (dá profundidade nos buracos). */
