@@ -6,17 +6,24 @@ import { InputHandler } from "../engine/InputHandler";
 export interface TouchControlsProps {
   input: InputHandler;
   variant: "overlay" | "inline";
+  showFlash?: boolean;
 }
 
 type Direction = "left" | "right" | null;
 
-export default function TouchControls({ input, variant }: TouchControlsProps) {
+export default function TouchControls({
+  input,
+  variant,
+  showFlash = false,
+}: TouchControlsProps) {
   const dpadRef = useRef<HTMLDivElement | null>(null);
   const dpadPointerIdRef = useRef<number | null>(null);
   const jumpPointerIdRef = useRef<number | null>(null);
+  const flashPointerIdRef = useRef<number | null>(null);
 
   const [activeDir, setActiveDir] = useState<Direction>(null);
   const [jumpPressed, setJumpPressed] = useState(false);
+  const [flashPressed, setFlashPressed] = useState(false);
 
   const applyDirection = (dir: Direction) => {
     input.setAction("left", dir === "left");
@@ -27,6 +34,11 @@ export default function TouchControls({ input, variant }: TouchControlsProps) {
   const applyJump = (pressed: boolean) => {
     input.setAction("jump", pressed);
     setJumpPressed(pressed);
+  };
+
+  const applyFlash = (pressed: boolean) => {
+    input.setAction("flash", pressed);
+    setFlashPressed(pressed);
   };
 
   const resolveDirection = (clientX: number): Direction => {
@@ -41,11 +53,14 @@ export default function TouchControls({ input, variant }: TouchControlsProps) {
     const clearAll = () => {
       dpadPointerIdRef.current = null;
       jumpPointerIdRef.current = null;
+      flashPointerIdRef.current = null;
       input.setAction("left", false);
       input.setAction("right", false);
       input.setAction("jump", false);
+      input.setAction("flash", false);
       setActiveDir(null);
       setJumpPressed(false);
+      setFlashPressed(false);
     };
     const handleVisibility = () => {
       if (document.hidden) clearAll();
@@ -111,6 +126,26 @@ export default function TouchControls({ input, variant }: TouchControlsProps) {
     applyJump(false);
   };
 
+  const handleFlashPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    if (flashPointerIdRef.current !== null && flashPointerIdRef.current !== e.pointerId) {
+      return;
+    }
+    flashPointerIdRef.current = e.pointerId;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    applyFlash(true);
+  };
+
+  const handleFlashPointerRelease = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (flashPointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    flashPointerIdRef.current = null;
+    applyFlash(false);
+  };
+
   const isOverlay = variant === "overlay";
 
   const containerClass = isOverlay
@@ -136,13 +171,15 @@ export default function TouchControls({ input, variant }: TouchControlsProps) {
     ? "bg-rose-500/35 border border-rose-300/70 text-white scale-95 shadow-[0_0_16px_rgba(251,113,133,0.35)] backdrop-blur-[2px]"
     : "bg-rose-500/45 border border-rose-300/75 text-white scale-95 shadow-[0_0_14px_rgba(251,113,133,0.35)]";
 
-  const dpadBtnSize = isOverlay
-    ? "w-16 h-16 rounded-2xl text-2xl"
-    : "w-16 h-16 rounded-2xl text-2xl";
+  const flashIdleGlass = isOverlay
+    ? "bg-teal-400/15 border border-teal-200/35 text-white/85 backdrop-blur-[2px]"
+    : "bg-teal-950/75 border border-teal-300/40 text-white/95 shadow-lg";
 
-  const jumpBtnSize = isOverlay
-    ? "w-20 h-20 rounded-full text-xs tracking-wider"
-    : "w-20 h-20 rounded-full text-xs tracking-wider";
+  const flashActiveGlass =
+    "bg-amber-300/45 border border-amber-200/85 text-white scale-95 shadow-[0_0_18px_rgba(253,224,71,0.5)] backdrop-blur-[2px]";
+
+  const dpadBtnSize = "w-16 h-16 rounded-2xl text-2xl";
+  const jumpBtnSize = "w-20 h-20 rounded-full text-xs tracking-wider";
 
   return (
     <div
@@ -183,22 +220,45 @@ export default function TouchControls({ input, variant }: TouchControlsProps) {
         </div>
       </div>
 
-      {/* Botão direito independente (multitoque real para andar + pular) */}
-      <button
-        type="button"
-        aria-label="Pular"
-        aria-pressed={jumpPressed}
-        onPointerDown={handleJumpPointerDown}
-        onPointerUp={handleJumpPointerRelease}
-        onPointerCancel={handleJumpPointerRelease}
-        onLostPointerCapture={handleJumpPointerRelease}
-        onContextMenu={(e) => e.preventDefault()}
-        className={`pointer-events-auto ${baseButton} ${jumpBtnSize} ${
-          jumpPressed ? activeGlass : idleGlass
-        }`}
-      >
-        PULAR
-      </button>
+      {/* Botões direitos independentes (multitoque real: andar + pular + flash) */}
+      <div className="pointer-events-auto flex items-end gap-3">
+        {showFlash && (
+          <button
+            type="button"
+            aria-label="Disparar flash da câmera"
+            aria-pressed={flashPressed}
+            onPointerDown={handleFlashPointerDown}
+            onPointerUp={handleFlashPointerRelease}
+            onPointerCancel={handleFlashPointerRelease}
+            onLostPointerCapture={handleFlashPointerRelease}
+            onContextMenu={(e) => e.preventDefault()}
+            className={`${baseButton} w-16 h-16 rounded-full flex-col leading-none gap-0.5 ${
+              flashPressed ? flashActiveGlass : flashIdleGlass
+            }`}
+          >
+            <span className="text-lg" aria-hidden="true">
+              📷
+            </span>
+            <span className="text-[10px] tracking-wider">FLASH</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          aria-label="Pular"
+          aria-pressed={jumpPressed}
+          onPointerDown={handleJumpPointerDown}
+          onPointerUp={handleJumpPointerRelease}
+          onPointerCancel={handleJumpPointerRelease}
+          onLostPointerCapture={handleJumpPointerRelease}
+          onContextMenu={(e) => e.preventDefault()}
+          className={`${baseButton} ${jumpBtnSize} ${
+            jumpPressed ? activeGlass : idleGlass
+          }`}
+        >
+          PULAR
+        </button>
+      </div>
     </div>
   );
 }

@@ -24,9 +24,11 @@ export class Player implements Rect {
   public scaleY = 1;
   public animTimer = 0;
   public ghosts: AfterimageGhost[] = [];
+  public invulnTimer = 0;
 
   private wasGrounded = false;
   private ghostSpawnTimer = 0;
+  private knockbackVx = 0;
 
   private readonly speed = 275;
   private readonly jumpForce = -630;
@@ -51,6 +53,18 @@ export class Player implements Rect {
     this.scaleY = 1;
     this.facing = "right";
     this.ghosts = [];
+    this.invulnTimer = 0;
+    this.knockbackVx = 0;
+  }
+
+  public applyHit(fromCenterX: number) {
+    this.invulnTimer = 1.25;
+    const dir = this.x + this.w / 2 < fromCenterX ? -1 : 1;
+    this.knockbackVx = dir * 220;
+    this.vy = -290;
+    this.isGrounded = false;
+    this.scaleX = 0.82;
+    this.scaleY = 1.18;
   }
 
   public update(
@@ -61,8 +75,16 @@ export class Player implements Rect {
   ) {
     input.updateTimers(dt);
     this.wasGrounded = this.isGrounded;
+    this.invulnTimer = Math.max(0, this.invulnTimer - dt);
 
-    if (input.state.left) {
+    this.knockbackVx *= Math.max(0, 1 - 9 * dt);
+    if (Math.abs(this.knockbackVx) < 5) {
+      this.knockbackVx = 0;
+    }
+
+    if (Math.abs(this.knockbackVx) > 45) {
+      this.vx = this.knockbackVx;
+    } else if (input.state.left) {
       this.vx = -this.speed;
       this.facing = "left";
     } else if (input.state.right) {

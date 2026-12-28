@@ -1,13 +1,17 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useSearchParams } from "next/navigation";
 import { LEVELS_DATA } from "./levels/levels.data";
 import { InputHandler } from "./engine/InputHandler";
 import { Player } from "./entities/Player";
+import { DragonEnemy } from "./entities/DragonEnemy";
+import { CameraFlash } from "./entities/CameraFlash";
 import { Renderer, GAME_VIEW } from "./engine/Renderer";
+import { CombatRenderState, PolaroidParticle } from "./engine/NordicRenderer";
 import { Physics } from "./engine/Physics";
 import { Camera2D } from "./engine/Camera2D";
-import { LevelConfig } from "./types/game.types";
+import { LevelConfig, Rect } from "./types/game.types";
 import TouchControls from "./ui/TouchControls";
 import {
   INITIAL_FULLSCREEN_STATE,
@@ -60,7 +64,17 @@ function subscribeViewport(onStoreChange: () => void) {
   };
 }
 
+function insetRect(r: Rect, pad: number): Rect {
+  return {
+    x: r.x + pad,
+    y: r.y + pad,
+    w: Math.max(1, r.w - pad * 2),
+    h: Math.max(1, r.h - pad * 2),
+  };
+}
+
 export default function PlatformerCanvas() {
+  const searchParams = useSearchParams();
   const gameShellRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [input] = useState<InputHandler>(() => new InputHandler());
@@ -68,9 +82,17 @@ export default function PlatformerCanvas() {
   const nativeFullscreenActiveRef = useRef<boolean>(false);
   const nativeFullscreenEnteredAtRef = useRef<number>(0);
 
-  const [levelIndex, setLevelIndex] = useState(0);
+  const [levelIndex, setLevelIndex] = useState(() => {
+    const raw = searchParams.get("fase");
+    const parsed = raw ? Number.parseInt(raw, 10) : NaN;
+    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= LEVELS_DATA.length) {
+      return parsed - 1;
+    }
+    return 0;
+  });
   const [isLevelComplete, setIsLevelComplete] = useState(false);
   const [isGameFinished, setIsGameFinished] = useState(false);
+  const [hasCameraUI, setHasCameraUI] = useState(false);
   const [fsState, setFsState] = useState<FullscreenState>(INITIAL_FULLSCREEN_STATE);
 
   const { isTouchDevice, isLandscape } = useSyncExternalStore(
@@ -194,8 +216,36 @@ export default function PlatformerCanvas() {
     const player = new Player(level.spawn);
     const camera = new Camera2D(GAME_VIEW.width, GAME_VIEW.height);
 
+    const enemies = (level.enemies ?? []).map((e) => new DragonEnemy(e));
+    const cameraFlash = new CameraFlash();
+    const maxShields = enemies.length > 0 ? (level.maxShields ?? 3) : 0;
+    let shields = maxShields;
+    let activeSpawn = { ...level.spawn };
+    let cameraToastTimer = 0;
+    const polaroids: PolaroidParticle[] = [];
+
+    const hasCombat =
+      enemies.length > 0 || Boolean(level.cameraPickup);
+
     let lastTime = performance.now();
     let animationId: number;
+
+    const respawnAtCheckpoint = () => {
+      player.reset(activeSpawn);
+      shields = maxShields;
+      enemies.forEach((e) => e.resetIfActive());
+      if (activeSpawn.x < 120) {
+        camera.reset();
+      } else {
+        camera.x = Math.max(
+          0,
+          Math.min(
+            activeSpawn.x + player.w / 2 - camera.viewportWidth * 0.35,
+            Math.max(0, level.worldWidth - camera.viewportWidth)
+          )
+        );
+      }
+    };
 
     const gameLoop = (currentTime: number) => {
       const dt = Math.min((currentTime - lastTime) / 1000, 0.05);
@@ -206,8 +256,79 @@ export default function PlatformerCanvas() {
         camera.follow(player, level.worldWidth, dt);
 
         if (player.y > GAME_VIEW.height + 90) {
-          player.reset(level.spawn);
-          camera.reset();
+          respawnAtCheckpoint();
+        }
+
+        // Coleta da câmera + checkpoint automático antes dos inimigos
+        if (level.cameraPickup && !level.cameraPickup.collected) {
+          const distCam = Math.hypot(
+            player.x + player.w / 2 - level.cameraPickup.x,
+            player.y + player.h / 2 - level.cameraPickup.y
+          );
+          if (distCam < level.cameraPickup.radius + 18) {
+            level.cameraPickup.collected = true;
+            cameraFlash.equip();
+            activeSpawn = {
+              x: Math.max(0, level.cameraPickup.x - player.w / 2),
+              y: level.cameraPickup.y - player.h + 10,
+            };
+            cameraToastTimer = 3.4;
+            setHasCameraUI(true);
+          }
+        }
+
+        // Atualiza flash e dispara caso o jogador aperte F/J/K/E ou botão touch
+        cameraFlash.update(dt);
+        if (cameraToastTimer > 0) {
+          cameraToastTimer = Math.max(0, cameraToastTimer - dt);
+        }
+
+        const hits = cameraFlash.tryFire(player, input, enemies);
+        for (const hit of hits) {
+          if (hit.outcome === "photographed") {
+            polaroids.push({
+              x: hit.x,
+              y: hit.y,
+              vy: -38,
+              life: 1.15,
+              maxLife: 1.15,
+              kind: hit.kind,
+            });
+          }
+        }
+
+        for (let i = polaroids.length - 1; i >= 0; i--) {
+          const p = polaroids[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            polaroids.splice(i, 1);
+            continue;
+          }
+          p.y += p.vy * dt;
+          p.vy *= Math.max(0, 1 - 1.2 * dt);
+        }
+
+        // Atualiza dragões e verifica colisão com escudos do jogador
+        const playerCenter = {
+          x: player.x + player.w / 2,
+          y: player.y + player.h / 2,
+        };
+        const playerHitbox = insetRect(player, 3);
+
+        for (const enemy of enemies) {
+          enemy.update(dt, playerCenter);
+          if (
+            enemy.canHurtPlayer() &&
+            player.invulnTimer <= 0 &&
+            Physics.checkAABB(playerHitbox, insetRect(enemy, 3))
+          ) {
+            shields -= 1;
+            if (shields <= 0) {
+              respawnAtCheckpoint();
+              break;
+            }
+            player.applyHit(enemy.x + enemy.w / 2);
+          }
         }
 
         for (const item of level.collectibles) {
@@ -228,7 +349,19 @@ export default function PlatformerCanvas() {
           setIsLevelComplete(true);
         }
 
-        Renderer.draw(ctx, canvas, level, player, allCollected, camera);
+        const combatState: CombatRenderState | undefined = hasCombat
+          ? {
+              enemies,
+              cameraFlash,
+              shields,
+              maxShields,
+              cameraToastTimer,
+              polaroids,
+              hasCameraPickup: Boolean(level.cameraPickup),
+            }
+          : undefined;
+
+        Renderer.draw(ctx, canvas, level, player, allCollected, camera, combatState);
       }
 
       animationId = requestAnimationFrame(gameLoop);
@@ -244,6 +377,7 @@ export default function PlatformerCanvas() {
 
   const handleNextLevel = () => {
     setIsLevelComplete(false);
+    setHasCameraUI(false);
     if (levelIndex < LEVELS_DATA.length - 1) {
       setLevelIndex((prev) => prev + 1);
     } else {
@@ -254,6 +388,7 @@ export default function PlatformerCanvas() {
   const handleRestartGame = () => {
     setIsGameFinished(false);
     setIsLevelComplete(false);
+    setHasCameraUI(false);
     setLevelIndex(0);
   };
 
@@ -381,7 +516,7 @@ export default function PlatformerCanvas() {
                 Nossa História Continua... ❤️
               </h3>
               <p className="text-xs sm:text-sm text-neutral-300 max-w-md mb-4">
-                Você completou todas as 4 fases no nosso jardim de rosas!
+                Você completou todas as {LEVELS_DATA.length} fases da nossa aventura!
               </p>
               <button
                 type="button"
@@ -396,13 +531,21 @@ export default function PlatformerCanvas() {
 
         {/* Controles transparentes sobrepostos no modo tela cheia */}
         {isImmersive && isTouchDevice && (
-          <TouchControls input={input} variant="overlay" />
+          <TouchControls
+            input={input}
+            variant="overlay"
+            showFlash={hasCameraUI}
+          />
         )}
       </div>
 
       {/* Controles abaixo do canvas no modo retrato normal */}
       {!isImmersive && isTouchDevice && (
-        <TouchControls input={input} variant="inline" />
+        <TouchControls
+          input={input}
+          variant="inline"
+          showFlash={hasCameraUI}
+        />
       )}
     </div>
   );

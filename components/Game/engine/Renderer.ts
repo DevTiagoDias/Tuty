@@ -4,6 +4,7 @@ import { LevelConfig, Rect } from "../types/game.types";
 import { Player } from "../entities/Player";
 import { AssetManager } from "./AssetManager";
 import { Camera2D } from "./Camera2D";
+import { CombatRenderState, NordicRenderer } from "./NordicRenderer";
 
 /** Tamanho "lógico" da tela do jogo. O canvas pode ter mais pixels (ex.: 1600x800) para ficar nítido. */
 export const GAME_VIEW = { width: 800, height: 400 } as const;
@@ -101,7 +102,8 @@ export class Renderer {
     level: LevelConfig,
     player: Player,
     allCollected: boolean,
-    camera?: Camera2D
+    camera?: Camera2D,
+    combat?: CombatRenderState
   ) {
     // ---- tempo (independe do FPS) ----
     const now = performance.now();
@@ -109,9 +111,11 @@ export class Renderer {
     this.lastNow = now;
     this.time += dt;
 
+    const isNordic = level.theme.biome === "nordic";
+
     AssetManager.preload({
       sheets: [PLAYER_SRC, PROPS_SRC],
-      images: [BG_RUINS_SRC, BG_ROSES_SRC],
+      images: isNordic ? [] : [BG_RUINS_SRC, BG_ROSES_SRC],
     });
 
     // ---- escala: o jogo sempre pensa em 800x400, o canvas pode ter mais pixels ----
@@ -134,9 +138,15 @@ export class Renderer {
     this.updateEffects(dt, level, player, allCollected);
 
     // 1. Cenário (fundo)
-    this.drawBackground(ctx, camX, level);
-    this.drawMidground(ctx, camX);
-    this.drawAmbient(ctx, camX, this.ambient ?? (this.ambient = this.makeAmbient(30)), 1);
+    if (isNordic) {
+      NordicRenderer.drawBackground(ctx, camX, this.time);
+      NordicRenderer.drawMidground(ctx, camX);
+      NordicRenderer.drawAmbientSnow(ctx, camX, this.time, false);
+    } else {
+      this.drawBackground(ctx, camX, level);
+      this.drawMidground(ctx, camX);
+      this.drawAmbient(ctx, camX, this.ambient ?? (this.ambient = this.makeAmbient(30)), 1);
+    }
 
     // 2. Mundo
     ctx.save();
@@ -147,7 +157,11 @@ export class Renderer {
 
     for (const plat of level.platforms) {
       if (plat.x + plat.w < left || plat.x > right) continue;
-      this.drawPlatform(ctx, plat, accent);
+      if (isNordic) {
+        NordicRenderer.drawPlatform(ctx, plat, this.rs, this.hash);
+      } else {
+        this.drawPlatform(ctx, plat, accent);
+      }
     }
 
     for (const item of level.collectibles) {
@@ -156,21 +170,39 @@ export class Renderer {
       this.drawCollectible(ctx, item.x, item.y + floatY, accent);
     }
 
+    if (level.cameraPickup && level.cameraPickup.x >= left && level.cameraPickup.x <= right) {
+      NordicRenderer.drawCameraPickup(ctx, level.cameraPickup, this.time);
+    }
+
     this.drawGoal(ctx, level, allCollected, accent);
+
+    if (combat && combat.enemies.length > 0) {
+      NordicRenderer.drawDragons(ctx, combat.enemies, left, right, this.time);
+    }
 
     this.drawPlayerShadow(ctx, player, level.platforms);
     this.drawGhosts(ctx, player);
     this.drawPlayer(ctx, player);
+    if (combat) {
+      NordicRenderer.drawPlayerCameraAndFlash(ctx, player, combat);
+    }
     this.drawParticles(ctx, this.particles);
 
     ctx.restore();
 
-    // 3. Pétalas em primeiro plano + vinheta
-    this.drawAmbient(ctx, camX, this.frontPetals ?? (this.frontPetals = this.makeFront(9)), 0.7);
+    // 3. Pétalas/Neve em primeiro plano + vinheta
+    if (isNordic) {
+      NordicRenderer.drawAmbientSnow(ctx, camX, this.time, true);
+    } else {
+      this.drawAmbient(ctx, camX, this.frontPetals ?? (this.frontPetals = this.makeFront(9)), 0.7);
+    }
     this.drawVignette(ctx);
 
     // 4. Interface
     this.drawHUD(ctx, level, player, allCollected, accent);
+    if (combat) {
+      NordicRenderer.drawScreenFlashAndCombatHUD(ctx, combat);
+    }
   }
 
   /* ================================================================ */
@@ -1417,6 +1449,9 @@ export class Renderer {
     }
 
     ctx.save();
+    if (player.invulnTimer > 0 && Math.floor(this.time * 16) % 2 === 0) {
+      ctx.globalAlpha = 0.45;
+    }
     ctx.translate(this.snap(player.x + player.w / 2), this.snap(player.y + player.h + 1));
     ctx.scale((player.facing === "left" ? -1 : 1) * (player.scaleX ?? 1), player.scaleY ?? 1);
     ctx.imageSmoothingEnabled = true; // o quadro já foi reduzido para o tamanho final

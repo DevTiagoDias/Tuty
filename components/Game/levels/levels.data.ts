@@ -1,4 +1,4 @@
-import { LevelConfig } from "../types/game.types";
+import type { LevelConfig } from "../types/game.types";
 
 export const LEVELS_DATA: LevelConfig[] = [
   {
@@ -122,5 +122,53 @@ export const LEVELS_DATA: LevelConfig[] = [
     ],
     rewardImage: "/images/foto4.jpg",
     memoryText: "Com toda minha alma por ti: EU TE AMO! Esse é apenas o nosso início ❤️",
+  },
+  {
+    id: 5,
+    title: "Fase 5: Como Treinar o Nosso Dragão",
+    subtitle: "A sessão de cinema do nosso primeiro encontro sob as luzes do norte",
+    worldWidth: 2800,
+    theme: {
+      background: "#06101f",
+      platform: "#38bdf8",
+      accent: "#5eead4",
+      biome: "nordic",
+    },
+    spawn: { x: 50, y: 290 },
+    maxShields: 3,
+    cameraPickup: { x: 390, y: 258, radius: 18, collected: false },
+    goal: { x: 2695, y: 105, w: 36, h: 50 },
+    platforms: [
+      { x: 0, y: 355, w: 260, h: 45 },
+      { x: 310, y: 295, w: 160, h: 105 },
+      { x: 530, y: 335, w: 270, h: 65 },
+      { x: 860, y: 270, w: 170, h: 18 },
+      { x: 1090, y: 215, w: 220, h: 18 },
+      { x: 1370, y: 295, w: 250, h: 105 },
+      { x: 1680, y: 235, w: 190, h: 18 },
+      { x: 1930, y: 175, w: 180, h: 18 },
+      { x: 2170, y: 265, w: 240, h: 18 },
+      { x: 2460, y: 200, w: 130, h: 18 },
+      { x: 2630, y: 155, w: 170, h: 245 },
+    ],
+    collectibles: [
+      { id: "5-1", x: 745, y: 300, radius: 14, collected: false },
+      { id: "5-2", x: 1255, y: 180, radius: 14, collected: false },
+      { id: "5-3", x: 1495, y: 255, radius: 14, collected: false },
+      { id: "5-4", x: 2020, y: 140, radius: 14, collected: false },
+      { id: "5-5", x: 2525, y: 165, radius: 14, collected: false },
+    ],
+    enemies: [
+      { id: "d-1", kind: "terrible_terror", x: 640, y: 311, minX: 545, maxX: 785 },
+      { id: "d-2", kind: "terrible_terror", x: 1180, y: 191, minX: 1102, maxX: 1298 },
+      { id: "d-3", kind: "night_fury", x: 1460, y: 210, minX: 1320, maxX: 1635 },
+      { id: "d-4", kind: "terrible_terror", x: 1760, y: 211, minX: 1692, maxX: 1858 },
+      { id: "d-5", kind: "night_fury", x: 2010, y: 132, minX: 1875, maxX: 2160 },
+      { id: "d-6", kind: "terrible_terror", x: 2280, y: 241, minX: 2182, maxX: 2398 },
+      { id: "d-7", kind: "night_fury", x: 2360, y: 175, minX: 2210, maxX: 2550 },
+    ],
+    rewardImage: "/images/foto3.jpg",
+    memoryText:
+      "Do friozinho na barriga no shopping direto pra sessão de Como Treinar o Seu Dragão: nosso primeiro encontro já parecia cena de filme, e cada momento contigo desde aquele dia é a minha aventura favorita ❤️",
   },
 ];

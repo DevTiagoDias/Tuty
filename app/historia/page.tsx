@@ -347,7 +347,7 @@ export default function HistoriaPage() {
               className="text-sm md:text-base text-stone-400 font-serif italic mb-8 max-w-sm"
               style={{ fontFamily: 'var(--font-lora)' }}
             >
-              Transformei a nossa história num mini-jogo de plataforma de 4 fases. Será que consegues chegar até ao final?
+              Transformei a nossa história num mini-jogo de plataforma de 5 fases. Será que consegues chegar até ao final?
             </p>
             <Link
               href="/jogo"

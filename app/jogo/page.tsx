@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import PlatformerCanvas from "@/components/Game/PlatformerCanvas";
 
@@ -16,7 +17,9 @@ export default function JogoPage() {
         </h1>
       </div>
 
-      <PlatformerCanvas />
+      <Suspense fallback={null}>
+        <PlatformerCanvas />
+      </Suspense>
     </main>
   );
 }

@@ -27,7 +27,9 @@ describe("InputHandler", () => {
       left: false,
       right: false,
       jump: false,
+      flash: false,
       jumpBufferTimer: 0,
+      flashBufferTimer: 0,
     });
   });
 });

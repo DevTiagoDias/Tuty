@@ -1,12 +1,14 @@
 // components/Game/engine/InputHandler.ts
 
-export type InputAction = "left" | "right" | "jump";
+export type InputAction = "left" | "right" | "jump" | "flash";
 
 export interface InputState {
   left: boolean;
   right: boolean;
   jump: boolean;
+  flash: boolean;
   jumpBufferTimer: number; // Tempo restante do buffer de pulo em segundos
+  flashBufferTimer: number; // Tempo restante do buffer de flash em segundos
 }
 
 export class InputHandler {
@@ -14,10 +16,13 @@ export class InputHandler {
     left: false,
     right: false,
     jump: false,
+    flash: false,
     jumpBufferTimer: 0,
+    flashBufferTimer: 0,
   };
 
   private readonly JUMP_BUFFER_DURATION = 0.12; // 120ms de tolerância
+  private readonly FLASH_BUFFER_DURATION = 0.14; // 140ms de tolerância
 
   // Define o estado vindo tanto do Teclado quanto do Touch
   public setAction(action: InputAction, isPressed: boolean) {
@@ -26,16 +31,26 @@ export class InputHandler {
     if (action === "jump" && isPressed) {
       this.state.jumpBufferTimer = this.JUMP_BUFFER_DURATION;
     }
+    if (action === "flash" && isPressed) {
+      this.state.flashBufferTimer = this.FLASH_BUFFER_DURATION;
+    }
   }
 
   public updateTimers(dt: number) {
     if (this.state.jumpBufferTimer > 0) {
       this.state.jumpBufferTimer = Math.max(0, this.state.jumpBufferTimer - dt);
     }
+    if (this.state.flashBufferTimer > 0) {
+      this.state.flashBufferTimer = Math.max(0, this.state.flashBufferTimer - dt);
+    }
   }
 
   public consumeJumpBuffer() {
     this.state.jumpBufferTimer = 0;
+  }
+
+  public consumeFlashBuffer() {
+    this.state.flashBufferTimer = 0;
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -55,6 +70,12 @@ export class InputHandler {
         e.preventDefault();
         this.setAction("jump", true);
         break;
+      case "KeyF":
+      case "KeyJ":
+      case "KeyK":
+      case "KeyE":
+        this.setAction("flash", true);
+        break;
     }
   };
 
@@ -73,6 +94,12 @@ export class InputHandler {
       case "Space":
         this.setAction("jump", false);
         break;
+      case "KeyF":
+      case "KeyJ":
+      case "KeyK":
+      case "KeyE":
+        this.setAction("flash", false);
+        break;
     }
   };
 
@@ -80,7 +107,9 @@ export class InputHandler {
     this.state.left = false;
     this.state.right = false;
     this.state.jump = false;
+    this.state.flash = false;
     this.state.jumpBufferTimer = 0;
+    this.state.flashBufferTimer = 0;
   }
 
   private onWindowBlur = () => {

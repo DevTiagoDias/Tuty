@@ -18,6 +18,25 @@ export interface Collectible {
   collected: boolean;
 }
 
+export type LevelBiome = "roses" | "nordic";
+export type DragonKind = "terrible_terror" | "night_fury";
+
+export interface CameraPickupConfig {
+  x: number;
+  y: number;
+  radius: number;
+  collected: boolean;
+}
+
+export interface EnemySpawnConfig {
+  id: string;
+  kind: DragonKind;
+  x: number;
+  y: number;
+  minX: number;
+  maxX: number;
+}
+
 export interface LevelConfig {
   id: number;
   title: string;
@@ -27,11 +46,15 @@ export interface LevelConfig {
     background: string;
     platform: string;
     accent: string;
+    biome?: LevelBiome;
   };
   spawn: Vector2D;
   goal: Rect;
   platforms: Rect[];
   collectibles: Collectible[];
+  cameraPickup?: CameraPickupConfig;
+  enemies?: EnemySpawnConfig[];
+  maxShields?: number;
   rewardImage: string;
   memoryText: string;
 }
