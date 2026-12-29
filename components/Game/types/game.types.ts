@@ -37,6 +37,22 @@ export interface EnemySpawnConfig {
   maxX: number;
 }
 
+export type PlatformStyle = "stone" | "bridge";
+
+export interface PlatformConfig extends Rect {
+  style?: PlatformStyle;
+}
+
+export type NordicPropKind = "brazier_shield" | "weapon_rack" | "catapult";
+
+export interface LevelPropConfig {
+  id: string;
+  kind: NordicPropKind;
+  x: number;
+  y: number;
+  flip?: boolean;
+}
+
 export interface LevelConfig {
   id: number;
   title: string;
@@ -50,8 +66,9 @@ export interface LevelConfig {
   };
   spawn: Vector2D;
   goal: Rect;
-  platforms: Rect[];
+  platforms: PlatformConfig[];
   collectibles: Collectible[];
+  props?: LevelPropConfig[];
   cameraPickup?: CameraPickupConfig;
   enemies?: EnemySpawnConfig[];
   maxShields?: number;

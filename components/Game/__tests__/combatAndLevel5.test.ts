@@ -180,4 +180,58 @@ describe("LEVELS_DATA Fase 5 invariants", () => {
       );
     }
   });
+
+  it("keeps Fase 1 intact without nordic biome or props", () => {
+    const level1 = LEVELS_DATA[0];
+    assert.equal(level1.id, 1);
+    assert.equal(level1.platforms.length, 9);
+    assert.equal(level1.collectibles.length, 5);
+    assert.equal(level1.theme.biome, undefined);
+    assert.equal(level1.props, undefined);
+  });
+
+  it("preserves Fase 5 hitboxes, puts bridges only on 18px slabs, and grounds all 3 Viking prop types", () => {
+    const level5 = LEVELS_DATA[4];
+    const expectedHitboxes = [
+      { x: 0, y: 355, w: 260, h: 45 },
+      { x: 310, y: 295, w: 160, h: 105 },
+      { x: 530, y: 335, w: 270, h: 65 },
+      { x: 860, y: 270, w: 170, h: 18 },
+      { x: 1090, y: 215, w: 220, h: 18 },
+      { x: 1370, y: 295, w: 250, h: 105 },
+      { x: 1680, y: 235, w: 190, h: 18 },
+      { x: 1930, y: 175, w: 180, h: 18 },
+      { x: 2170, y: 265, w: 240, h: 18 },
+      { x: 2460, y: 200, w: 130, h: 18 },
+      { x: 2630, y: 155, w: 170, h: 245 },
+    ];
+    assert.equal(level5.platforms.length, expectedHitboxes.length);
+    for (let i = 0; i < expectedHitboxes.length; i++) {
+      const p = level5.platforms[i];
+      assert.deepEqual(
+        { x: p.x, y: p.y, w: p.w, h: p.h },
+        expectedHitboxes[i],
+        `Platform ${i} hitbox changed`
+      );
+      if (p.style === "bridge") {
+        assert.equal(p.h, 18, `Bridge platform ${i} must be 18px thin slab`);
+      }
+    }
+
+    assert.ok(level5.props && level5.props.length >= 3);
+    const allowedKinds = new Set(["brazier_shield", "weapon_rack", "catapult"]);
+    const seenKinds = new Set<string>();
+    for (const prop of level5.props) {
+      assert.ok(allowedKinds.has(prop.kind), `Unexpected prop kind: ${prop.kind}`);
+      seenKinds.add(prop.kind);
+      const support = level5.platforms.find(
+        (p) => p.y === prop.y && prop.x >= p.x && prop.x <= p.x + p.w
+      );
+      assert.ok(
+        support,
+        `Prop ${prop.id} (${prop.kind}) at (${prop.x}, ${prop.y}) has no supporting platform`
+      );
+    }
+    assert.deepEqual([...seenKinds].sort(), ["brazier_shield", "catapult", "weapon_rack"]);
+  });
 });

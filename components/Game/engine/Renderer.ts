@@ -115,7 +115,7 @@ export class Renderer {
 
     AssetManager.preload({
       sheets: [PLAYER_SRC, PROPS_SRC],
-      images: isNordic ? [] : [BG_RUINS_SRC, BG_ROSES_SRC],
+      images: isNordic ? NordicRenderer.getPreloadImages() : [BG_RUINS_SRC, BG_ROSES_SRC],
     });
 
     // ---- escala: o jogo sempre pensa em 800x400, o canvas pode ter mais pixels ----
@@ -162,6 +162,10 @@ export class Renderer {
       } else {
         this.drawPlatform(ctx, plat, accent);
       }
+    }
+
+    if (isNordic && level.props && level.props.length > 0) {
+      NordicRenderer.drawProps(ctx, level.props, left, right);
     }
 
     for (const item of level.collectibles) {

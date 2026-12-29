@@ -139,17 +139,39 @@ export const LEVELS_DATA: LevelConfig[] = [
     cameraPickup: { x: 390, y: 258, radius: 18, collected: false },
     goal: { x: 2695, y: 105, w: 36, h: 50 },
     platforms: [
-      { x: 0, y: 355, w: 260, h: 45 },
-      { x: 310, y: 295, w: 160, h: 105 },
-      { x: 530, y: 335, w: 270, h: 65 },
-      { x: 860, y: 270, w: 170, h: 18 },
-      { x: 1090, y: 215, w: 220, h: 18 },
-      { x: 1370, y: 295, w: 250, h: 105 },
-      { x: 1680, y: 235, w: 190, h: 18 },
-      { x: 1930, y: 175, w: 180, h: 18 },
-      { x: 2170, y: 265, w: 240, h: 18 },
-      { x: 2460, y: 200, w: 130, h: 18 },
-      { x: 2630, y: 155, w: 170, h: 245 },
+      { x: 0, y: 355, w: 260, h: 45, style: "stone" },
+      { x: 310, y: 295, w: 160, h: 105, style: "stone" },
+      { x: 530, y: 335, w: 270, h: 65, style: "stone" },
+      { x: 860, y: 270, w: 170, h: 18, style: "bridge" },
+      { x: 1090, y: 215, w: 220, h: 18, style: "stone" },
+      { x: 1370, y: 295, w: 250, h: 105, style: "stone" },
+      { x: 1680, y: 235, w: 190, h: 18, style: "bridge" },
+      { x: 1930, y: 175, w: 180, h: 18, style: "stone" },
+      { x: 2170, y: 265, w: 240, h: 18, style: "bridge" },
+      { x: 2460, y: 200, w: 130, h: 18, style: "stone" },
+      { x: 2630, y: 155, w: 170, h: 245, style: "stone" },
+    ],
+    props: [
+      // Micro-cena 1 — Entrada de Berk (Plat 0)
+      { id: "p-1", kind: "weapon_rack", x: 175, y: 355 },
+      { id: "p-2", kind: "brazier_shield", x: 222, y: 355 },
+      // Micro-cena 2 — Altar da Câmera (Plat 1)
+      { id: "p-3", kind: "brazier_shield", x: 442, y: 295, flip: true },
+      // Micro-cena 3 — Bateria da Aldeia (Plat 2)
+      { id: "p-4", kind: "catapult", x: 615, y: 335 },
+      { id: "p-5", kind: "brazier_shield", x: 672, y: 335 },
+      // Micro-cena 4 — Posto Avançado (Plat 4)
+      { id: "p-6", kind: "weapon_rack", x: 1148, y: 215 },
+      { id: "p-7", kind: "brazier_shield", x: 1196, y: 215 },
+      // Micro-cena 5 — Arsenal Central (Plat 5)
+      { id: "p-8", kind: "brazier_shield", x: 1412, y: 295 },
+      { id: "p-9", kind: "weapon_rack", x: 1456, y: 295 },
+      { id: "p-10", kind: "catapult", x: 1564, y: 295, flip: true },
+      // Micro-cena 6 — Mirante Alto (Plat 7)
+      { id: "p-11", kind: "brazier_shield", x: 1966, y: 175 },
+      { id: "p-12", kind: "weapon_rack", x: 2070, y: 175, flip: true },
+      // Micro-cena 7 — Guardião do Cume (Plat 10)
+      { id: "p-13", kind: "brazier_shield", x: 2656, y: 155 },
     ],
     collectibles: [
       { id: "5-1", x: 745, y: 300, radius: 14, collected: false },

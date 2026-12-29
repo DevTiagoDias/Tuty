@@ -1,8 +1,15 @@
 // components/Game/engine/NordicRenderer.ts
 
-import { CameraPickupConfig, DragonKind, Rect } from "../types/game.types";
+import {
+  CameraPickupConfig,
+  DragonKind,
+  LevelPropConfig,
+  NordicPropKind,
+  PlatformConfig,
+} from "../types/game.types";
 import { Player } from "../entities/Player";
 import { DragonEnemy } from "../entities/DragonEnemy";
+import { AssetManager } from "./AssetManager";
 import {
   CameraFlash,
   FLASH_ACTIVE_DURATION,
@@ -14,6 +21,34 @@ import {
 const VIEW_W = 800;
 const VIEW_H = 400;
 const SKY_PIXEL = 2;
+
+const STONE_TILESET_SRC = "/sprites/berk_stone_tileset.png";
+
+const PROP_SRC_BY_KIND: Record<NordicPropKind, string> = {
+  brazier_shield: "/sprites/viking_brazier_shield.png",
+  weapon_rack: "/sprites/viking_weapon_rack.png",
+  catapult: "/sprites/viking_catapult.png",
+};
+
+const BERK = {
+  outline: "#241524",
+  stoneDark: "#1c182b",
+  stoneMid: "#302945",
+  stoneLight: "#51466b",
+  rim: "#c78a65",
+  woodDark: "#241524",
+  woodMid: "#4d2d36",
+  woodLight: "#825048",
+  mossDark: "#183635",
+  mossMid: "#366e4e",
+  mossLight: "#7eb559",
+} as const;
+
+interface PropFootprint {
+  bottomY: number;
+  baseMinX: number;
+  baseMaxX: number;
+}
 
 const BAYER_4 = [
   [0 / 16, 8 / 16, 2 / 16, 10 / 16],
@@ -239,12 +274,22 @@ export class NordicRenderer {
   private static backSnow: SnowFlake[] | null = null;
   private static frontSnow: SnowFlake[] | null = null;
   private static platformCache = new Map<string, HTMLCanvasElement>();
+  private static propFootprints = new WeakMap<HTMLImageElement, PropFootprint>();
 
   private static terrorFrames: HTMLCanvasElement[] | null = null;
   private static terrorWhiteFrames: HTMLCanvasElement[] | null = null;
   private static furyFrames: HTMLCanvasElement[] | null = null;
   private static furyWhiteFrames: HTMLCanvasElement[] | null = null;
   private static cameraCanvas: HTMLCanvasElement | null = null;
+
+  static getPreloadImages(): string[] {
+    return [
+      STONE_TILESET_SRC,
+      PROP_SRC_BY_KIND.brazier_shield,
+      PROP_SRC_BY_KIND.weapon_rack,
+      PROP_SRC_BY_KIND.catapult,
+    ];
+  }
 
   private static ensureSprites() {
     if (!this.terrorFrames) {
@@ -791,23 +836,27 @@ export class NordicRenderer {
   }
 
   /* ================================================================ */
-  /*  Plataformas Nórdicas com Runas, Neve e Escudos Vikings           */
+  /*  Plataformas Berk (Tilesets nativos 1:1 + fallback na paleta)     */
   /* ================================================================ */
 
-  private static readonly PLAT_PAD = { x: 6, top: 14, bottom: 26 };
+  private static readonly PLAT_PAD = { x: 4, top: 8, bottom: 16 };
 
   static drawPlatform(
     ctx: CanvasRenderingContext2D,
-    plat: Rect,
+    plat: PlatformConfig,
     rs: number,
     hashFn: (a: number, b?: number, c?: number) => number
   ) {
-    const key = `nordic|${plat.x}|${plat.y}|${plat.w}|${plat.h}|${rs}`;
+    const isBridge = plat.style === "bridge";
+    const atlas = isBridge ? null : AssetManager.getRawImage(STONE_TILESET_SRC);
+    const visualH = Math.min(Math.floor(plat.h), 18);
+    const key = `berk|${plat.style ?? "stone"}|${atlas ? "t" : "f"}|${plat.x}|${plat.y}|${plat.w}|${visualH}|${rs}`;
     let bmp = this.platformCache.get(key);
+
     if (!bmp) {
       const pad = this.PLAT_PAD;
       const w = Math.floor(plat.w);
-      const h = Math.floor(plat.h);
+      const h = visualH;
       const seed = Math.floor(plat.x * 7 + plat.y * 13);
 
       bmp = document.createElement("canvas");
@@ -816,132 +865,398 @@ export class NordicRenderer {
       const c = bmp.getContext("2d")!;
       c.scale(rs, rs);
       c.translate(pad.x, pad.top);
+      c.imageSmoothingEnabled = false;
 
-      // Sombra projetada
-      c.fillStyle = "rgba(2, 6, 18, 0.42)";
-      c.fillRect(3, 5, w, h);
+      // Sombra projetada curta chapada #1c182b
+      c.fillStyle = "rgba(28, 24, 43, 0.52)";
+      c.fillRect(2, 3, w, h);
 
-      // Basalto nórdico escuro
-      const stone = c.createLinearGradient(0, 0, 0, h);
-      stone.addColorStop(0, "#263449");
-      stone.addColorStop(1, "#0f172a");
-      c.fillStyle = stone;
-      c.fillRect(0, 0, w, h);
-
-      // Tijolos + runas brilhantes em ciano
-      const rowH = 10;
-      const brickW = 24;
-      for (let r = 0; r * rowH < h; r++) {
-        const y0 = r * rowH;
-        const bh = Math.min(rowH, h - y0);
-        const off = (r % 2) * (brickW / 2);
-        for (let bx = -off; bx < w; bx += brickW) {
-          const x0 = Math.max(0, bx);
-          const x1 = Math.min(w, bx + brickW);
-          if (x1 <= x0) continue;
-          const v = hashFn(seed, r, Math.floor(bx));
-          if (v > 0.65) {
-            c.fillStyle = "rgba(186, 230, 253, 0.08)";
-            c.fillRect(x0, y0, x1 - x0, bh);
-          } else if (v < 0.28) {
-            c.fillStyle = "rgba(2, 6, 23, 0.24)";
-            c.fillRect(x0, y0, x1 - x0, bh);
-          }
-          c.fillStyle = "rgba(2, 6, 23, 0.55)";
-          c.fillRect(x0, y0 + bh - 1, x1 - x0, 1);
-          if (bx >= 0) c.fillRect(bx, y0, 1, bh);
-
-          // Runas vikings brilhantes ocasionais em tijolos visíveis
-          if (r >= 0 && bh >= 8 && x1 - x0 >= 14 && v > 0.78 && y0 + 2 >= 6) {
-            const rx = Math.floor((x0 + x1) / 2);
-            const ry = y0 + 2;
-            c.fillStyle = hashFn(seed, r, 99) > 0.5 ? "#38bdf8" : "#5eead4";
-            c.fillRect(rx, ry, 1, 5);
-            c.fillRect(rx + 1, ry + 1, 2, 1);
-            c.fillRect(rx - 1, ry + 3, 2, 1);
-          }
-        }
+      if (atlas) {
+        this.drawStoneTilesetPlatform(c, atlas, w, h);
+      } else {
+        this.drawBerkFallbackPlatform(c, w, h, isBridge, hashFn, seed);
       }
 
-      // Contorno de luz gélida
-      c.fillStyle = "rgba(186, 230, 253, 0.14)";
-      c.fillRect(0, 0, 1, h);
-      c.fillStyle = "rgba(2, 6, 23, 0.45)";
-      c.fillRect(w - 2, 0, 2, h);
-      c.fillRect(0, h - 2, w, 2);
-
-      // Camada de neve no topo + pingentes de gelo
-      c.fillStyle = "#cbd5e1";
-      c.fillRect(0, 0, w, 6);
-      c.fillStyle = "#f8fafc";
-      c.fillRect(0, 0, w, 3);
-      c.fillStyle = "#e0f2fe";
-      c.fillRect(0, -1, w, 1);
-
-      for (let x = 0; x < w; x += 4) {
-        const iv = hashFn(seed, x, 41);
-        if (iv > 0.58) {
-          const dropH = iv > 0.85 ? 9 : 5;
-          c.fillStyle = "#cbd5e1";
-          c.fillRect(x, 6, 3, dropH);
-          c.fillStyle = "#bae6fd";
-          c.fillRect(x + 1, 6 + dropH, 1, 3);
-        }
-      }
-
-      // Pequenos escudos vikings decorativos nas plataformas largas
-      if (w >= 140) {
-        const shieldCount = w >= 240 ? 2 : 1;
-        for (let si = 0; si < shieldCount; si++) {
-          const sx =
-            shieldCount === 1
-              ? Math.floor(w * 0.5)
-              : Math.floor(w * (si === 0 ? 0.25 : 0.78));
-          this.drawMiniShield(c, sx - 6, -12, si % 2 === 0 ? "#38bdf8" : "#ef4444");
-        }
+      if (!isBridge) {
+        this.drawStoneHangingVines(c, w, h, hashFn, seed);
       }
 
       this.platformCache.set(key, bmp);
     }
 
     const pad = this.PLAT_PAD;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(
       bmp,
-      plat.x - pad.x,
-      plat.y - pad.top,
+      Math.round(plat.x - pad.x),
+      Math.round(plat.y - pad.top),
       bmp.width / rs,
       bmp.height / rs
     );
+    ctx.restore();
   }
 
-  private static drawMiniShield(
+  private static drawStoneTilesetPlatform(
     c: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    paint: string
+    atlas: HTMLImageElement,
+    w: number,
+    h: number
   ) {
-    // Escudo redondo viking pixel art (12x12)
-    c.fillStyle = "#0f172a";
-    c.fillRect(x + 3, y, 6, 12);
-    c.fillRect(x, y + 3, 12, 6);
-    c.fillRect(x + 1, y + 1, 10, 10);
+    // Coordenadas nativas 16x16 dos tiles Wang gerados pelo PixelLab (berk_stone_tileset.png)
+    const tileXY = (idx: number) => ({
+      sx: (idx % 4) * 16,
+      sy: Math.floor(idx / 4) * 16,
+    });
+    const w0 = tileXY(0);
+    const w3 = tileXY(3);
+    const w5 = tileXY(5);
+    const w7 = tileXY(7);
+    const w10 = tileXY(10);
+    const w11 = tileXY(11);
+    const w12 = tileXY(12);
+    const w13 = tileXY(13);
+    const w14 = tileXY(14);
 
-    c.fillStyle = "#94a3b8";
-    c.fillRect(x + 2, y + 1, 8, 10);
-    c.fillRect(x + 1, y + 2, 10, 8);
+    const topY = 9;
+    const topH = 7;
+    const botH = 5;
+    const edgeW = 5;
+    const innerH = Math.max(0, h - topH - botH);
 
-    c.fillStyle = paint;
-    c.fillRect(x + 2, y + 2, 4, 4);
-    c.fillRect(x + 6, y + 6, 4, 4);
-    c.fillStyle = "#e2e8f0";
-    c.fillRect(x + 6, y + 2, 4, 4);
-    c.fillRect(x + 2, y + 6, 4, 4);
+    // Interior estritamente dentro de plat.w x 18px (sem paredões nem pilares finos)
+    for (let py = topH; py < topH + innerH; py += 16) {
+      const ch = Math.min(16, topH + innerH - py);
+      for (let px = edgeW; px < w - edgeW; px += 16) {
+        const cw = Math.min(16, w - edgeW - px);
+        c.drawImage(atlas, w0.sx, w0.sy, cw, ch, px, py, cw, ch);
+      }
+      c.drawImage(atlas, w10.sx + 11, w10.sy, edgeW, ch, 0, py, edgeW, ch);
+      c.drawImage(atlas, w5.sx, w5.sy, edgeW, ch, w - edgeW, py, edgeW, ch);
+    }
 
-    // Bossa central de ferro
-    c.fillStyle = "#475569";
-    c.fillRect(x + 4, y + 4, 4, 4);
-    c.fillStyle = "#f8fafc";
-    c.fillRect(x + 5, y + 5, 2, 2);
+    // Faixa superior
+    for (let px = edgeW; px < w - edgeW; px += 16) {
+      const cw = Math.min(16, w - edgeW - px);
+      c.drawImage(atlas, w12.sx, w12.sy + topY, cw, topH, px, 0, cw, topH);
+    }
+    c.drawImage(atlas, w14.sx + 11, w14.sy + topY, edgeW, topH, 0, 0, edgeW, topH);
+    c.drawImage(atlas, w13.sx, w13.sy + topY, edgeW, topH, w - edgeW, 0, edgeW, topH);
+
+    // Faixa inferior
+    for (let px = edgeW; px < w - edgeW; px += 16) {
+      const cw = Math.min(16, w - edgeW - px);
+      c.drawImage(atlas, w3.sx, w3.sy, cw, botH, px, h - botH, cw, botH);
+    }
+    c.drawImage(atlas, w11.sx + 11, w11.sy, edgeW, botH, 0, h - botH, edgeW, botH);
+    c.drawImage(atlas, w7.sx, w7.sy, edgeW, botH, w - edgeW, h - botH, edgeW, botH);
+
+    // Filete superior quente #c78a65 característico da paleta Berk
+    c.fillStyle = BERK.rim;
+    c.globalAlpha = 0.85;
+    c.fillRect(2, 0, Math.max(1, w - 4), 1);
+    c.globalAlpha = 1;
+  }
+
+  private static drawBerkFallbackPlatform(
+    c: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    isBridge: boolean,
+    hashFn: (a: number, b?: number, c?: number) => number,
+    seed: number
+  ) {
+    // Contorno externo #241524
+    c.fillStyle = BERK.outline;
+    c.fillRect(0, 0, w, h);
+
+    if (isBridge) {
+      // Ponte de madeira com tábuas horizontais largas (#241524, #4d2d36, #825048, filete #c78a65)
+      const upperDeckH = Math.min(6, Math.max(3, Math.floor(h * 0.36)));
+      const lowerDeckY = 1 + upperDeckH + 1;
+      const lowerDeckH = Math.max(2, h - lowerDeckY - 4);
+
+      // Tábua horizontal superior (mais iluminada)
+      c.fillStyle = BERK.woodLight;
+      c.fillRect(1, 1, w - 2, upperDeckH);
+      c.fillStyle = BERK.rim;
+      c.fillRect(2, 0, Math.max(1, w - 4), 1);
+
+      // Fresta horizontal entre as tábuas largas
+      c.fillStyle = BERK.woodDark;
+      c.fillRect(1, 1 + upperDeckH, w - 2, 1);
+
+      // Tábua horizontal inferior (corpo médio)
+      c.fillStyle = BERK.woodMid;
+      c.fillRect(1, lowerDeckY, w - 2, lowerDeckH);
+
+      // Emendas largas escalonadas + rebites de ferro (#51466b)
+      const plankW = 34;
+      for (let bx = plankW; bx < w - 4; bx += plankW) {
+        c.fillStyle = BERK.woodDark;
+        c.fillRect(bx, 1, 1, upperDeckH);
+        c.fillStyle = BERK.stoneLight;
+        c.fillRect(bx - 3, 3, 1, 1);
+        c.fillRect(bx + 2, 3, 1, 1);
+      }
+      for (let bx = Math.floor(plankW / 2); bx < w - 4; bx += plankW) {
+        c.fillStyle = BERK.woodDark;
+        c.fillRect(bx, lowerDeckY, 1, lowerDeckH);
+        c.fillStyle = BERK.stoneLight;
+        c.fillRect(bx - 3, lowerDeckY + 2, 1, 1);
+        c.fillRect(bx + 2, lowerDeckY + 2, 1, 1);
+      }
+
+      // Viga inferior de reforço #241524
+      c.fillStyle = BERK.woodDark;
+      c.fillRect(1, Math.max(1, h - 3), w - 2, 2);
+
+      // Tufos discretos de musgo Berk em ambas as pontas da ponte (topo e pequeno pingo na quina inferior)
+      const bridgeEnds = [
+        { tx: 2, cornerX: 3 },
+        { tx: Math.max(4, w - 10), cornerX: Math.max(5, w - 6) },
+      ];
+      for (const end of bridgeEnds) {
+        c.fillStyle = BERK.mossDark;
+        c.fillRect(end.tx, -1, 8, 4);
+        c.fillStyle = BERK.mossMid;
+        c.fillRect(end.tx + 1, -2, 6, 3);
+        c.fillStyle = BERK.mossLight;
+        c.fillRect(end.tx + 2, -2, 3, 1);
+
+        // Pequeno fio de musgo descendo 1–2 px abaixo da quina inferior
+        c.fillStyle = BERK.mossDark;
+        c.fillRect(end.cornerX, h - 1, 3, 2);
+        c.fillStyle = BERK.mossMid;
+        c.fillRect(end.cornerX + 1, h - 1, 2, 3);
+      }
+      return;
+    }
+
+    // Laje de pedra roxo-ardósia lisa com musgo (#1c182b, #302945, #51466b, #c78a65)
+    c.fillStyle = BERK.stoneMid;
+    c.fillRect(1, 1, w - 2, h - 2);
+    c.fillStyle = BERK.stoneLight;
+    c.fillRect(1, 1, w - 2, Math.min(4, Math.max(1, h - 2)));
+    c.fillStyle = BERK.stoneDark;
+    c.fillRect(1, Math.max(1, h - 4), w - 2, 3);
+
+    // Juntas sutis de blocos largos
+    const rowH = 12;
+    const brickW = 28;
+    for (let r = 0; r * rowH < h - 2; r++) {
+      const y0 = 1 + r * rowH;
+      const off = (r % 2) * (brickW / 2);
+      if (r > 0) {
+        c.fillStyle = BERK.stoneDark;
+        c.fillRect(1, y0, w - 2, 1);
+      }
+      for (let bx = off + brickW; bx < w - 2; bx += brickW) {
+        c.fillStyle = BERK.stoneDark;
+        c.fillRect(bx, y0, 1, Math.min(rowH, h - 1 - y0));
+      }
+    }
+
+    // Filete superior quente #c78a65
+    c.fillStyle = BERK.rim;
+    c.fillRect(2, 0, Math.max(1, w - 4), 1);
+
+    // Musgo Berk no topo
+    c.fillStyle = BERK.mossDark;
+    c.fillRect(1, 1, w - 2, 4);
+    c.fillStyle = BERK.mossMid;
+    c.fillRect(1, 1, w - 2, 2);
+    for (let x = 2; x < w - 3; x += 4) {
+      const v = hashFn(seed, x, 19);
+      if (v > 0.5) {
+        c.fillStyle = BERK.mossDark;
+        c.fillRect(x, 5, 3, v > 0.8 ? 4 : 2);
+        c.fillStyle = BERK.mossLight;
+        c.fillRect(x, 1, 2, 1);
+      }
+    }
+  }
+
+  private static drawStoneHangingVines(
+    c: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    hashFn: (a: number, b?: number, c?: number) => number,
+    seed: number
+  ) {
+    // 1. Musgo pendente curto sob a borda inferior (2 a 4 px abaixo de h)
+    for (let x = 8; x < w - 10; x += 24) {
+      const jitter = Math.floor(hashFn(seed, x, 51) * 9);
+      const mx = Math.min(w - 9, x + jitter);
+      if (hashFn(seed, x, 52) < 0.25) continue;
+      const drop = 2 + Math.floor(hashFn(seed, x, 53) * 3);
+      const mw = 4 + Math.floor(hashFn(seed, x, 54) * 3);
+
+      c.fillStyle = BERK.mossDark;
+      c.fillRect(mx, h - 1, mw, drop + 1);
+      c.fillStyle = BERK.mossMid;
+      c.fillRect(mx + 1, h - 1, Math.max(2, mw - 2), Math.max(2, drop));
+      if (hashFn(seed, x, 55) > 0.5) {
+        c.fillStyle = BERK.mossLight;
+        c.fillRect(mx + 1, h, 1, 1);
+      }
+    }
+
+    // 2. Pequenos cipós pendentes descendo 5 a 10 px abaixo da borda inferior
+    const vineCount = Math.max(1, Math.floor(w / 52));
+    const usableW = Math.max(12, w - 24);
+    for (let i = 0; i < vineCount; i++) {
+      const slotW = usableW / vineCount;
+      const vx = Math.round(
+        12 + i * slotW + hashFn(seed, i, 61) * Math.max(1, slotW - 6)
+      );
+      const len = 5 + Math.floor(hashFn(seed, i, 62) * 6);
+      const startY = h - 3;
+
+      for (let dy = 0; dy <= len + 2; dy++) {
+        const yy = startY + dy;
+        const sway = dy % 5 < 3 ? 0 : hashFn(seed, i, 63) > 0.5 ? 1 : -1;
+        c.fillStyle = dy % 3 === 0 ? BERK.mossMid : BERK.mossDark;
+        c.fillRect(vx + sway, yy, 2, 1);
+
+        if (dy > 2 && dy % 3 === 0) {
+          const leafSide = dy % 6 === 0 ? 2 : -2;
+          c.fillStyle = dy >= len ? BERK.mossLight : BERK.mossMid;
+          c.fillRect(vx + sway + leafSide, yy, 2, 1);
+          if (dy % 6 === 0) {
+            c.fillStyle = BERK.mossDark;
+            c.fillRect(vx + sway + leafSide, yy + 1, 2, 1);
+          }
+        }
+      }
+    }
+  }
+
+  /* ================================================================ */
+  /*  Props Vikings (Ordem sanduíche: plat -> sombra -> prop -> musgo)  */
+  /* ================================================================ */
+
+  private static getPropFootprint(img: HTMLImageElement): PropFootprint {
+    const cached = this.propFootprints.get(img);
+    if (cached) return cached;
+
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    let bottomY = h - 1;
+    let baseMinX = Math.floor(w * 0.15);
+    let baseMaxX = Math.floor(w * 0.85);
+
+    if (typeof document !== "undefined" && w > 0 && h > 0) {
+      const tmp = document.createElement("canvas");
+      tmp.width = w;
+      tmp.height = h;
+      const tctx = tmp.getContext("2d", { willReadFrequently: true });
+      if (tctx) {
+        tctx.drawImage(img, 0, 0);
+        const data = tctx.getImageData(0, 0, w, h).data;
+        let foundBottom = -1;
+        for (let y = h - 1; y >= 0; y--) {
+          for (let x = 0; x < w; x++) {
+            if (data[(y * w + x) * 4 + 3] > 0) {
+              foundBottom = y;
+              break;
+            }
+          }
+          if (foundBottom >= 0) break;
+        }
+        if (foundBottom >= 0) {
+          bottomY = foundBottom;
+          const minRow = Math.max(0, bottomY - 5);
+          let mn = w;
+          let mx = 0;
+          for (let y = minRow; y <= bottomY; y++) {
+            for (let x = 0; x < w; x++) {
+              if (data[(y * w + x) * 4 + 3] > 0) {
+                if (x < mn) mn = x;
+                if (x > mx) mx = x;
+              }
+            }
+          }
+          if (mn <= mx) {
+            baseMinX = mn;
+            baseMaxX = mx;
+          }
+        }
+      }
+    }
+
+    const fp: PropFootprint = { bottomY, baseMinX, baseMaxX };
+    this.propFootprints.set(img, fp);
+    return fp;
+  }
+
+  static drawProps(
+    ctx: CanvasRenderingContext2D,
+    props: LevelPropConfig[],
+    left: number,
+    right: number
+  ) {
+    for (const prop of props) {
+      if (prop.x + 64 < left || prop.x - 64 > right) continue;
+      const img = AssetManager.getRawImage(PROP_SRC_BY_KIND[prop.kind]);
+      if (!img) continue;
+
+      const imgW = img.naturalWidth;
+      const imgH = img.naturalHeight;
+      const fp = this.getPropFootprint(img);
+      const cx = Math.round(prop.x);
+      const groundY = Math.round(prop.y);
+
+      const localLeft = prop.flip ? imgW - 1 - fp.baseMaxX : fp.baseMinX;
+      const localRight = prop.flip ? imgW - 1 - fp.baseMinX : fp.baseMaxX;
+      const baseLeft = Math.round(cx - imgW / 2 + localLeft);
+      const baseW = Math.max(6, localRight - localLeft + 1);
+      const shadowX = baseLeft - 2;
+      const shadowW = baseW + 4;
+
+      // Camada 2: sombra curta chapada #1c182b
+      ctx.save();
+      ctx.globalAlpha = 0.78;
+      ctx.fillStyle = BERK.stoneDark;
+      ctx.fillRect(shadowX, groundY - 1, shadowW, 2);
+      ctx.fillRect(shadowX + 1, groundY + 1, Math.max(1, shadowW - 2), 1);
+      ctx.restore();
+
+      // Camada 3: prop nativo 1:1 (sem rotação, sem blur)
+      const drawY = Math.round(groundY - (fp.bottomY + 1));
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      if (prop.flip) {
+        ctx.translate(cx, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, Math.round(-imgW / 2), drawY, imgW, imgH);
+      } else {
+        ctx.drawImage(img, Math.round(cx - imgW / 2), drawY, imgW, imgH);
+      }
+      ctx.restore();
+
+      // Camada 4: tufos de musgo cobrindo 2 a 3 px da base do prop
+      const tuftCount = baseW >= 34 ? 4 : baseW >= 20 ? 3 : 2;
+      const span = Math.max(1, shadowW - 6);
+      for (let i = 0; i < tuftCount; i++) {
+        const tFrac = i / (tuftCount - 1);
+        const jitter = Math.round((hash(cx, i, 71) - 0.5) * 4);
+        const tx = Math.max(
+          shadowX,
+          Math.min(shadowX + shadowW - 5, Math.round(shadowX + 1 + tFrac * span + jitter))
+        );
+        const tw = 5 + Math.floor(hash(cx, i, 72) * 3);
+        const coverH = hash(cx, i, 73) > 0.45 ? 3 : 2;
+        const topMossY = groundY - coverH;
+
+        ctx.fillStyle = BERK.mossDark;
+        ctx.fillRect(tx, topMossY + 1, tw, coverH);
+        ctx.fillStyle = BERK.mossMid;
+        ctx.fillRect(tx + 1, topMossY, Math.max(2, tw - 2), coverH);
+        ctx.fillStyle = BERK.mossLight;
+        ctx.fillRect(tx + 1 + (i % 2), topMossY, Math.max(1, tw - 4), 1);
+      }
+    }
   }
 
   /* ================================================================ */
@@ -971,12 +1286,20 @@ export class NordicRenderer {
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // Pedestal de pedra sob a câmera
-    ctx.fillStyle = "#334155";
-    ctx.fillRect(Math.round(pickup.x - 14), Math.round(pickup.y + 20), 28, 17);
-    ctx.fillStyle = "#475569";
-    ctx.fillRect(Math.round(pickup.x - 16), Math.round(pickup.y + 16), 32, 5);
-    ctx.fillStyle = "#5eead4";
+    // Pedestal de pedra Berk sob a câmera
+    const px = Math.round(pickup.x - 14);
+    const py = Math.round(pickup.y + 20);
+    ctx.fillStyle = BERK.outline;
+    ctx.fillRect(px - 1, py - 1, 30, 19);
+    ctx.fillStyle = BERK.stoneMid;
+    ctx.fillRect(px, py, 28, 17);
+    ctx.fillStyle = BERK.outline;
+    ctx.fillRect(px - 3, py - 5, 34, 7);
+    ctx.fillStyle = BERK.stoneLight;
+    ctx.fillRect(px - 2, py - 4, 32, 5);
+    ctx.fillStyle = BERK.rim;
+    ctx.fillRect(px - 1, py - 4, 30, 1);
+    ctx.fillStyle = BERK.mossLight;
     ctx.fillRect(Math.round(pickup.x - 3), Math.round(pickup.y + 24), 6, 2);
 
     // Câmera pixel art (22x16)
@@ -1002,18 +1325,19 @@ export class NordicRenderer {
       ctx.fillRect(sx, sy - 1, 1, 3);
     }
 
-    // Plaquinha acima do pedestal
-    const label = "📷 PEGAR CÂMERA";
+    // Plaquinha translúcida acima do pedestal no estilo da Fase 1
+    const label = "PEGAR CÂMERA";
     ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const tw = ctx.measureText(label).width + 14;
+    const tw = ctx.measureText(label).width + 16;
     const ly = pickup.y - 30 + floatY * 0.6;
-    ctx.fillStyle = "rgba(6, 16, 31, 0.85)";
-    ctx.fillRect(Math.round(cx - tw / 2), Math.round(ly - 9), Math.round(tw), 18);
-    ctx.strokeStyle = "#fde047";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(Math.round(cx - tw / 2), Math.round(ly - 9), Math.round(tw), 18);
+    this.roundRect(ctx, cx - tw / 2, ly - 10, tw, 20, 10);
+    ctx.fillStyle = "rgba(28, 24, 43, 0.68)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(253, 224, 71, 0.72)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
     ctx.fillStyle = "#fef08a";
     ctx.fillText(label, cx, ly + 0.5);
     ctx.textAlign = "left";
@@ -1190,94 +1514,122 @@ export class NordicRenderer {
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
-    // Pílula de Escudos Vikings (à direita do contador de corações)
-    if (combat.maxShields > 0) {
-      const sx = 114;
-      const sy = 12;
-      const sw = 20 + combat.maxShields * 20;
-      ctx.fillStyle = "rgba(6, 16, 31, 0.78)";
-      this.roundRect(ctx, sx, sy, sw, 34, 12);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.65)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      for (let i = 0; i < combat.maxShields; i++) {
-        const px = sx + 12 + i * 20;
-        const py = sy + 11;
-        const active = i < combat.shields;
-        ctx.fillStyle = active ? "#38bdf8" : "#1e293b";
-        ctx.fillRect(px + 2, py, 8, 12);
-        ctx.fillRect(px, py + 2, 12, 8);
-        if (active) {
-          ctx.fillStyle = "#e0f2fe";
-          ctx.fillRect(px + 2, py + 2, 4, 4);
-          ctx.fillStyle = "#fbbf24";
-          ctx.fillRect(px + 4, py + 4, 4, 4);
-        } else {
-          ctx.strokeStyle = "#475569";
-          ctx.lineWidth = 1;
-          ctx.strokeRect(px + 1, py + 1, 10, 10);
-        }
-      }
-    }
-
-    // Pílula da Câmera com indicador de recarga
+    const showShields = combat.maxShields > 0;
     const showCamera = combat.hasCameraPickup || combat.cameraFlash.hasCamera;
-    if (showCamera) {
-      const cx = combat.maxShields > 0 ? 114 + 20 + combat.maxShields * 20 + 8 : 114;
-      const cy = 12;
-      const ready = combat.cameraFlash.isReady();
-      const hasCam = combat.cameraFlash.hasCamera;
-      const cw = hasCam ? 96 : 56;
 
-      ctx.fillStyle = "rgba(6, 16, 31, 0.78)";
-      this.roundRect(ctx, cx, cy, cw, 34, 12);
+    // Pílula única compacta e translúcida (escudos + câmera) no estilo da Fase 1
+    if (showShields || showCamera) {
+      this.ensureSprites();
+      const px = 112;
+      const py = 15;
+      const ph = 28;
+      const padX = 10;
+      const shieldSectionW = showShields ? combat.maxShields * 13 - 3 : 0;
+      const dividerW = showShields && showCamera ? 13 : 0;
+      const hasCam = combat.cameraFlash.hasCamera;
+      const ready = combat.cameraFlash.isReady();
+      const cameraSectionW = showCamera ? (!hasCam ? 26 : ready ? 34 : 50) : 0;
+      const pw = padX * 2 + shieldSectionW + dividerW + cameraSectionW;
+
+      ctx.fillStyle = "rgba(28, 24, 43, 0.58)";
+      this.roundRect(ctx, px, py, pw, ph, 10);
       ctx.fill();
-      ctx.strokeStyle = !hasCam
-        ? "rgba(148, 163, 184, 0.45)"
-        : ready
-          ? "rgba(253, 224, 71, 0.85)"
-          : "rgba(94, 234, 212, 0.55)";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle =
+        showCamera && hasCam && ready
+          ? "rgba(253, 224, 71, 0.65)"
+          : showCamera && hasCam
+            ? "rgba(94, 234, 212, 0.45)"
+            : "rgba(199, 138, 101, 0.5)";
+      ctx.lineWidth = 1;
       ctx.stroke();
 
-      ctx.font = "bold 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      if (!hasCam) {
-        ctx.fillStyle = "#94a3b8";
-        ctx.fillText("📷 —", cx + 10, cy + 17.5);
-      } else if (ready) {
-        ctx.fillStyle = "#fde047";
-        ctx.fillText("📷 PRONTO", cx + 10, cy + 17.5);
-      } else {
-        ctx.fillStyle = "#99f6e4";
-        ctx.fillText("📷", cx + 10, cy + 17.5);
-        const pct = combat.cameraFlash.cooldownProgress();
-        ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
-        ctx.fillRect(cx + 30, cy + 14, 54, 6);
-        ctx.fillStyle = "#5eead4";
-        ctx.fillRect(cx + 30, cy + 14, Math.round(54 * pct), 6);
+      let curX = px + padX;
+
+      // Escudos vikings compactos (10x10 px, passo 13 px) na paleta Berk
+      if (showShields) {
+        for (let i = 0; i < combat.maxShields; i++) {
+          const sx = curX + i * 13;
+          const sy = py + 9;
+          const active = i < combat.shields;
+          if (active) {
+            ctx.fillStyle = BERK.outline;
+            ctx.fillRect(sx + 2, sy, 6, 10);
+            ctx.fillRect(sx, sy + 2, 10, 6);
+            ctx.fillRect(sx + 1, sy + 1, 8, 8);
+
+            ctx.fillStyle = BERK.stoneLight;
+            ctx.fillRect(sx + 1, sy + 1, 8, 8);
+            ctx.fillStyle = "#5eead4";
+            ctx.fillRect(sx + 2, sy + 2, 3, 3);
+            ctx.fillRect(sx + 5, sy + 5, 3, 3);
+            ctx.fillStyle = BERK.stoneMid;
+            ctx.fillRect(sx + 5, sy + 2, 3, 3);
+            ctx.fillRect(sx + 2, sy + 5, 3, 3);
+            ctx.fillStyle = BERK.rim;
+            ctx.fillRect(sx + 4, sy + 4, 2, 2);
+          } else {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+            ctx.fillRect(sx + 2, sy, 6, 10);
+            ctx.fillRect(sx, sy + 2, 10, 6);
+          }
+        }
+        curX += shieldSectionW;
       }
-      ctx.textBaseline = "alphabetic";
+
+      if (showShields && showCamera) {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+        ctx.fillRect(curX + 6, py + 7, 1, ph - 14);
+        curX += dividerW;
+      }
+
+      // Ícone nativo 1:1 da câmera + estado compacto
+      if (showCamera) {
+        const cam = this.cameraCanvas!;
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.globalAlpha = hasCam ? 1 : 0.45;
+        ctx.drawImage(cam, Math.round(curX), py + 10, cam.width, cam.height);
+        ctx.restore();
+
+        ctx.font = "bold 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+
+        if (!hasCam) {
+          ctx.fillStyle = "rgba(226, 232, 240, 0.65)";
+          ctx.fillText("—", curX + 15, py + ph / 2 + 0.5);
+        } else if (ready) {
+          ctx.fillStyle = "#fde047";
+          ctx.fillText("F", curX + 15, py + ph / 2 + 0.5);
+          ctx.fillRect(curX + 25, py + ph / 2 - 1, 3, 3);
+        } else {
+          const pct = combat.cameraFlash.cooldownProgress();
+          ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+          ctx.fillRect(curX + 15, py + ph / 2 - 2, 34, 4);
+          ctx.fillStyle = "#5eead4";
+          ctx.fillRect(curX + 15, py + ph / 2 - 2, Math.round(34 * pct), 4);
+        }
+
+        ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
+      }
     }
 
-    // Aviso ao coletar a câmera
+    // Aviso translúcido ao coletar a câmera
     if (combat.cameraToastTimer > 0) {
       const a = Math.min(1, combat.cameraToastTimer / 0.6, (3.4 - combat.cameraToastTimer) / 0.25 + 0.01);
-      const text = "📷 Câmera equipada! Use FLASH [F] nos dragões ✨";
-      ctx.font = "bold 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+      const text = "Câmera equipada! Use FLASH [F] nos dragões";
+      ctx.font = "bold 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      const tw = ctx.measureText(text).width + 28;
-      const ty = 72 - (1 - a) * 8;
+      const tw = ctx.measureText(text).width + 24;
+      const ty = 68 - (1 - a) * 8;
       ctx.globalAlpha = Math.max(0, a);
-      ctx.fillStyle = "rgba(6, 16, 31, 0.88)";
-      this.roundRect(ctx, VIEW_W / 2 - tw / 2, ty - 13, tw, 26, 13);
+      ctx.fillStyle = "rgba(28, 24, 43, 0.68)";
+      this.roundRect(ctx, VIEW_W / 2 - tw / 2, ty - 11, tw, 22, 10);
       ctx.fill();
-      ctx.strokeStyle = "#fde047";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(253, 224, 71, 0.72)";
+      ctx.lineWidth = 1;
       ctx.stroke();
       ctx.fillStyle = "#fef08a";
       ctx.fillText(text, VIEW_W / 2, ty + 0.5);
