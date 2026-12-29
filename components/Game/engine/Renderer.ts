@@ -144,7 +144,6 @@ export class Renderer {
     // 1. Cenário (fundo)
     if (isNordic) {
       NordicRenderer.drawBackground(ctx, camX, this.time, this.rs);
-      NordicRenderer.drawMidground(ctx, camX);
       NordicRenderer.drawAmbientSnow(ctx, camX, this.time, false);
     } else {
       this.drawBackground(ctx, camX, level);
@@ -162,14 +161,14 @@ export class Renderer {
     for (const plat of level.platforms) {
       if (plat.x + plat.w < left || plat.x > right) continue;
       if (isNordic) {
-        NordicRenderer.drawPlatform(ctx, plat, this.rs, this.hash, level.worldWidth);
+        NordicRenderer.drawPlatform(ctx, plat, this.rs, this.hash);
       } else {
         this.drawPlatform(ctx, plat, accent);
       }
     }
 
     if (isNordic && level.props && level.props.length > 0) {
-      NordicRenderer.drawProps(ctx, level.props, left, right, this.time, this.rs);
+      NordicRenderer.drawProps(ctx, level.props, left, right);
     }
 
     for (const item of level.collectibles) {

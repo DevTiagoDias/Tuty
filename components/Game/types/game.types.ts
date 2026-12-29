@@ -37,21 +37,22 @@ export interface EnemySpawnConfig {
   maxX: number;
 }
 
-export type LevelPropKind =
-  | "weapon_rack_axes"
-  | "weapon_rack_flails"
-  | "catapult"
-  | "brazier"
-  | "lantern_post"
-  | "rune_pedestal";
+export type PlatformStyle = "stone" | "bridge";
+
+export interface PlatformConfig extends Rect {
+  style?: PlatformStyle;
+}
+
+export type NordicPropKind = "brazier_shield" | "weapon_rack" | "catapult";
 
 export interface LevelPropConfig {
-  kind: LevelPropKind;
+  id: string;
+  kind: NordicPropKind;
+  /** Centro X do prop apoiado sobre a plataforma. */
   x: number;
-  /** Top Y of the platform the prop rests on. */
+  /** Topo Y da plataforma suporte (igual a plat.y). */
   y: number;
   flip?: boolean;
-  scale?: number;
 }
 
 export interface LevelConfig {
@@ -67,7 +68,7 @@ export interface LevelConfig {
   };
   spawn: Vector2D;
   goal: Rect;
-  platforms: Rect[];
+  platforms: PlatformConfig[];
   collectibles: Collectible[];
   cameraPickup?: CameraPickupConfig;
   enemies?: EnemySpawnConfig[];
