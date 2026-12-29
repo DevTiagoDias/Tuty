@@ -4,6 +4,7 @@ import { DragonEnemy } from "./DragonEnemy";
 
 export const FLASH_COOLDOWN = 0.65;
 export const FLASH_ACTIVE_DURATION = 0.2;
+export const FLASH_SHOOT_POSE_DURATION = 0.36;
 export const FLASH_RANGE_X = 148;
 export const FLASH_BACK_PAD = 14;
 export const FLASH_HALF_HEIGHT_NEAR = 28;
@@ -27,6 +28,7 @@ export class CameraFlash {
   public hasCamera = false;
   public cooldownTimer = 0;
   public burstTimer = 0;
+  public shootPoseTimer = 0;
   public lastBurst: FlashBurst | null = null;
 
   public equip() {
@@ -39,6 +41,9 @@ export class CameraFlash {
     }
     if (this.burstTimer > 0) {
       this.burstTimer = Math.max(0, this.burstTimer - dt);
+    }
+    if (this.shootPoseTimer > 0) {
+      this.shootPoseTimer = Math.max(0, this.shootPoseTimer - dt);
     }
   }
 
@@ -99,10 +104,11 @@ export class CameraFlash {
     input.consumeFlashBuffer();
     this.cooldownTimer = FLASH_COOLDOWN;
     this.burstTimer = FLASH_ACTIVE_DURATION;
+    this.shootPoseTimer = FLASH_SHOOT_POSE_DURATION;
 
     const originX =
       player.facing === "right" ? player.x + player.w + 2 : player.x - 2;
-    const originY = player.y + player.h * 0.42;
+    const originY = player.y + player.h * 0.36;
     this.lastBurst = { x: originX, y: originY, facing: player.facing };
 
     const hits: FlashHitEvent[] = [];

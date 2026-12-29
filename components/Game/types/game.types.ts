@@ -19,7 +19,7 @@ export interface Collectible {
 }
 
 export type LevelBiome = "roses" | "nordic";
-export type DragonKind = "terrible_terror" | "night_fury";
+export type DragonKind = "terrible_terror" | "deadly_nadder" | "night_fury";
 
 export interface CameraPickupConfig {
   x: number;
@@ -35,6 +35,23 @@ export interface EnemySpawnConfig {
   y: number;
   minX: number;
   maxX: number;
+}
+
+export type LevelPropKind =
+  | "weapon_rack_axes"
+  | "weapon_rack_flails"
+  | "catapult"
+  | "brazier"
+  | "lantern_post"
+  | "rune_pedestal";
+
+export interface LevelPropConfig {
+  kind: LevelPropKind;
+  x: number;
+  /** Top Y of the platform the prop rests on. */
+  y: number;
+  flip?: boolean;
+  scale?: number;
 }
 
 export interface LevelConfig {
@@ -54,6 +71,7 @@ export interface LevelConfig {
   collectibles: Collectible[];
   cameraPickup?: CameraPickupConfig;
   enemies?: EnemySpawnConfig[];
+  props?: LevelPropConfig[];
   maxShields?: number;
   rewardImage: string;
   memoryText: string;
