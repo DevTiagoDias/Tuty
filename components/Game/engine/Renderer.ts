@@ -4,7 +4,11 @@ import { LevelConfig, Rect } from "../types/game.types";
 import { Player } from "../entities/Player";
 import { AssetManager } from "./AssetManager";
 import { Camera2D } from "./Camera2D";
-import { CombatRenderState, NordicRenderer } from "./NordicRenderer";
+import {
+  BERK_IMAGE_SRCS,
+  CombatRenderState,
+  NordicRenderer,
+} from "./NordicRenderer";
 
 /** Tamanho "lógico" da tela do jogo. O canvas pode ter mais pixels (ex.: 1600x800) para ficar nítido. */
 export const GAME_VIEW = { width: 800, height: 400 } as const;
@@ -115,7 +119,7 @@ export class Renderer {
 
     AssetManager.preload({
       sheets: [PLAYER_SRC, PROPS_SRC],
-      images: isNordic ? [] : [BG_RUINS_SRC, BG_ROSES_SRC],
+      images: isNordic ? BERK_IMAGE_SRCS : [BG_RUINS_SRC, BG_ROSES_SRC],
     });
 
     // ---- escala: o jogo sempre pensa em 800x400, o canvas pode ter mais pixels ----
@@ -139,8 +143,7 @@ export class Renderer {
 
     // 1. Cenário (fundo)
     if (isNordic) {
-      NordicRenderer.drawBackground(ctx, camX, this.time);
-      NordicRenderer.drawMidground(ctx, camX);
+      NordicRenderer.drawBackground(ctx, camX, this.time, this.rs);
       NordicRenderer.drawAmbientSnow(ctx, camX, this.time, false);
     } else {
       this.drawBackground(ctx, camX, level);
@@ -164,6 +167,10 @@ export class Renderer {
       }
     }
 
+    if (isNordic && level.props && level.props.length > 0) {
+      NordicRenderer.drawProps(ctx, level.props, left, right);
+    }
+
     for (const item of level.collectibles) {
       if (item.collected || item.x < left || item.x > right) continue;
       const floatY = Math.sin(this.time * 2.5 + item.x * 0.03) * 4;
@@ -171,26 +178,26 @@ export class Renderer {
     }
 
     if (level.cameraPickup && level.cameraPickup.x >= left && level.cameraPickup.x <= right) {
-      NordicRenderer.drawCameraPickup(ctx, level.cameraPickup, this.time);
+      NordicRenderer.drawCameraPickup(ctx, level.cameraPickup, this.time, this.rs);
     }
 
     this.drawGoal(ctx, level, allCollected, accent);
 
     if (combat && combat.enemies.length > 0) {
-      NordicRenderer.drawDragons(ctx, combat.enemies, left, right, this.time);
+      NordicRenderer.drawDragons(ctx, combat.enemies, left, right, this.time, this.rs);
     }
 
     this.drawPlayerShadow(ctx, player, level.platforms);
-    this.drawGhosts(ctx, player);
-    this.drawPlayer(ctx, player);
+    this.drawGhosts(ctx, player, combat);
+    this.drawPlayer(ctx, player, combat);
     if (combat) {
-      NordicRenderer.drawPlayerCameraAndFlash(ctx, player, combat);
+      NordicRenderer.drawPlayerCameraAndFlash(ctx, player, combat, this.rs);
     }
     this.drawParticles(ctx, this.particles);
 
     ctx.restore();
 
-    // 3. Pétalas/Neve em primeiro plano + vinheta
+    // 3. Pétalas/Brasas em primeiro plano + vinheta
     if (isNordic) {
       NordicRenderer.drawAmbientSnow(ctx, camX, this.time, true);
     } else {
@@ -1415,7 +1422,17 @@ export class Renderer {
     return sil;
   }
 
-  private static drawGhosts(ctx: CanvasRenderingContext2D, player: Player) {
+  private static drawGhosts(
+    ctx: CanvasRenderingContext2D,
+    player: Player,
+    combat?: CombatRenderState
+  ) {
+    if (
+      combat?.cameraFlash.hasCamera &&
+      NordicRenderer.drawPlayerCameraGhosts(ctx, player, combat, this.rs)
+    ) {
+      return;
+    }
     if (!player.ghosts || player.ghosts.length === 0) return;
     const sheet = AssetManager.getSpriteSheet(PLAYER_SRC);
     if (!sheet) return;
@@ -1435,7 +1452,17 @@ export class Renderer {
     }
   }
 
-  private static drawPlayer(ctx: CanvasRenderingContext2D, player: Player) {
+  private static drawPlayer(
+    ctx: CanvasRenderingContext2D,
+    player: Player,
+    combat?: CombatRenderState
+  ) {
+    if (
+      combat?.cameraFlash.hasCamera &&
+      NordicRenderer.drawPlayerWithCamera(ctx, player, combat, this.rs, this.time)
+    ) {
+      return;
+    }
     const sheet = AssetManager.getSpriteSheet(PLAYER_SRC);
     const info = sheet
       ? this.getBakedPlayerFrame(this.pickPlayerFrame(player, sheet.frames.length))

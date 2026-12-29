@@ -19,7 +19,7 @@ export interface Collectible {
 }
 
 export type LevelBiome = "roses" | "nordic";
-export type DragonKind = "terrible_terror" | "night_fury";
+export type DragonKind = "terrible_terror" | "deadly_nadder" | "night_fury";
 
 export interface CameraPickupConfig {
   x: number;
@@ -37,6 +37,24 @@ export interface EnemySpawnConfig {
   maxX: number;
 }
 
+export type PlatformStyle = "stone" | "bridge";
+
+export interface PlatformConfig extends Rect {
+  style?: PlatformStyle;
+}
+
+export type NordicPropKind = "brazier_shield" | "weapon_rack" | "catapult";
+
+export interface LevelPropConfig {
+  id: string;
+  kind: NordicPropKind;
+  /** Centro X do prop apoiado sobre a plataforma. */
+  x: number;
+  /** Topo Y da plataforma suporte (igual a plat.y). */
+  y: number;
+  flip?: boolean;
+}
+
 export interface LevelConfig {
   id: number;
   title: string;
@@ -50,10 +68,11 @@ export interface LevelConfig {
   };
   spawn: Vector2D;
   goal: Rect;
-  platforms: Rect[];
+  platforms: PlatformConfig[];
   collectibles: Collectible[];
   cameraPickup?: CameraPickupConfig;
   enemies?: EnemySpawnConfig[];
+  props?: LevelPropConfig[];
   maxShields?: number;
   rewardImage: string;
   memoryText: string;

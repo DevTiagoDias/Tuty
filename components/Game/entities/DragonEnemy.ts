@@ -30,14 +30,19 @@ export class DragonEnemy implements Rect {
     this.kind = cfg.kind;
     this.spawn = { ...cfg };
 
-    if (cfg.kind === "terrible_terror") {
+    if (cfg.kind === "deadly_nadder") {
+      this.w = 38;
+      this.h = 34;
+      this.maxHp = 1;
+      this.vx = -78;
+    } else if (cfg.kind === "terrible_terror") {
       this.w = 30;
       this.h = 24;
       this.maxHp = 1;
       this.vx = -76;
     } else {
-      this.w = 46;
-      this.h = 28;
+      this.w = 50;
+      this.h = 30;
       this.maxHp = 2;
       this.vx = -96;
     }
@@ -83,7 +88,8 @@ export class DragonEnemy implements Rect {
     // state === "patrol"
     const rightBound = Math.max(this.minX, this.maxX - this.w);
 
-    if (this.kind === "terrible_terror") {
+    if (this.kind === "terrible_terror" || this.kind === "deadly_nadder") {
+      const baseSpeed = this.kind === "deadly_nadder" ? 78 : 76;
       const centerX = this.x + this.w / 2;
       const centerY = this.y + this.h / 2;
       const seesPlayer =
@@ -97,7 +103,7 @@ export class DragonEnemy implements Rect {
         this.vx = dir * 118;
       } else {
         const dir = this.vx < 0 ? -1 : 1;
-        this.vx = dir * 76;
+        this.vx = dir * baseSpeed;
       }
 
       this.x += this.vx * dt;
@@ -161,7 +167,12 @@ export class DragonEnemy implements Rect {
       this.state = "patrol";
       this.stunTimer = 0;
       this.hitFlashTimer = 0;
-      this.vx = this.kind === "terrible_terror" ? -76 : -96;
+      this.vx =
+        this.kind === "deadly_nadder"
+          ? -78
+          : this.kind === "terrible_terror"
+            ? -76
+            : -96;
       this.facing = "left";
     }
   }
