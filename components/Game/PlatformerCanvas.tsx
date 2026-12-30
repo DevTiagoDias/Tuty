@@ -5,10 +5,9 @@ import { useSearchParams } from "next/navigation";
 import { LEVELS_DATA } from "./levels/levels.data";
 import { InputHandler } from "./engine/InputHandler";
 import { Player } from "./entities/Player";
-import { DragonEnemy } from "./entities/DragonEnemy";
-import { CameraFlash } from "./entities/CameraFlash";
-import { Renderer, GAME_VIEW } from "./engine/Renderer";
-import { CombatRenderState, PolaroidParticle } from "./engine/NordicRenderer";
+import { CameraFlashSystem } from "./fase5/CameraFlashSystem";
+import { ShadowEnemySystem } from "./fase5/ShadowEnemySystem";
+import { Renderer, GAME_VIEW, LunarRenderState } from "./engine/Renderer";
 import { Physics } from "./engine/Physics";
 import { Camera2D } from "./engine/Camera2D";
 import { LevelConfig, Rect } from "./types/game.types";
@@ -216,16 +215,13 @@ export default function PlatformerCanvas() {
     const player = new Player(level.spawn);
     const camera = new Camera2D(GAME_VIEW.width, GAME_VIEW.height);
 
-    const enemies = (level.enemies ?? []).map((e) => new DragonEnemy(e));
-    const cameraFlash = new CameraFlash();
-    const maxShields = enemies.length > 0 ? (level.maxShields ?? 3) : 0;
+    const isLunar = level.theme.biome === "lunar_garden";
+    const cameraSystem = isLunar ? new CameraFlashSystem() : null;
+    const shadowSystem = isLunar ? new ShadowEnemySystem(level) : null;
+    const maxShields = isLunar ? (level.maxShields ?? 3) : 0;
     let shields = maxShields;
     let activeSpawn = { ...level.spawn };
     let cameraToastTimer = 0;
-    const polaroids: PolaroidParticle[] = [];
-
-    const hasCombat =
-      enemies.length > 0 || Boolean(level.cameraPickup);
 
     let lastTime = performance.now();
     let animationId: number;
@@ -233,7 +229,8 @@ export default function PlatformerCanvas() {
     const respawnAtCheckpoint = () => {
       player.reset(activeSpawn);
       shields = maxShields;
-      enemies.forEach((e) => e.resetIfActive());
+      cameraSystem?.reset(cameraSystem.hasCamera);
+      shadowSystem?.reset(false);
       if (activeSpawn.x < 120) {
         camera.reset();
       } else {
@@ -259,15 +256,19 @@ export default function PlatformerCanvas() {
           respawnAtCheckpoint();
         }
 
-        // Coleta da câmera + checkpoint automático antes dos inimigos
-        if (level.cameraPickup && !level.cameraPickup.collected) {
+        // Coleta da câmera + checkpoint automático no Setor 1
+        if (
+          cameraSystem &&
+          level.cameraPickup &&
+          !level.cameraPickup.collected
+        ) {
           const distCam = Math.hypot(
             player.x + player.w / 2 - level.cameraPickup.x,
             player.y + player.h / 2 - level.cameraPickup.y
           );
           if (distCam < level.cameraPickup.radius + 18) {
             level.cameraPickup.collected = true;
-            cameraFlash.equip();
+            cameraSystem.equip();
             activeSpawn = {
               x: Math.max(0, level.cameraPickup.x - player.w / 2),
               y: level.cameraPickup.y - player.h + 10,
@@ -277,57 +278,45 @@ export default function PlatformerCanvas() {
           }
         }
 
-        // Atualiza flash e dispara caso o jogador aperte F/J/K/E ou botão touch
-        cameraFlash.update(dt);
         if (cameraToastTimer > 0) {
           cameraToastTimer = Math.max(0, cameraToastTimer - dt);
         }
 
-        const hits = cameraFlash.tryFire(player, input, enemies);
-        for (const hit of hits) {
-          if (hit.outcome === "photographed") {
-            polaroids.push({
-              x: hit.x,
-              y: hit.y,
-              vy: -38,
-              life: 1.15,
-              maxLife: 1.15,
-              kind: hit.kind,
-            });
+        // Atualiza câmera, hitbox do cone nos quadros 4 e 5, e sistema de sombras
+        if (cameraSystem && shadowSystem) {
+          cameraSystem.update(dt);
+          cameraSystem.tryTrigger(input);
+
+          if (cameraSystem.isHitboxActive()) {
+            shadowSystem.applyFlashCone(
+              cameraSystem.getConeOrigin(player),
+              player.facing,
+              cameraSystem.hitIdsThisFlash
+            );
           }
-        }
 
-        for (let i = polaroids.length - 1; i >= 0; i--) {
-          const p = polaroids[i];
-          p.life -= dt;
-          if (p.life <= 0) {
-            polaroids.splice(i, 1);
-            continue;
-          }
-          p.y += p.vy * dt;
-          p.vy *= Math.max(0, 1 - 1.2 * dt);
-        }
+          shadowSystem.update(
+            dt,
+            player,
+            cameraSystem.hasCamera,
+            level.platforms,
+            level.worldWidth
+          );
 
-        // Atualiza dragões e verifica colisão com escudos do jogador
-        const playerCenter = {
-          x: player.x + player.w / 2,
-          y: player.y + player.h / 2,
-        };
-        const playerHitbox = insetRect(player, 3);
-
-        for (const enemy of enemies) {
-          enemy.update(dt, playerCenter);
-          if (
-            enemy.canHurtPlayer() &&
-            player.invulnTimer <= 0 &&
-            Physics.checkAABB(playerHitbox, insetRect(enemy, 3))
-          ) {
-            shields -= 1;
-            if (shields <= 0) {
-              respawnAtCheckpoint();
-              break;
+          const playerHitbox = insetRect(player, 4);
+          for (const shadow of shadowSystem.shadows) {
+            if (
+              shadow.canHurtPlayer() &&
+              player.invulnTimer <= 0 &&
+              Physics.checkAABB(playerHitbox, insetRect(shadow, 3))
+            ) {
+              shields -= 1;
+              if (shields <= 0) {
+                respawnAtCheckpoint();
+                break;
+              }
+              player.applyHit(shadow.x + shadow.w / 2);
             }
-            player.applyHit(enemy.x + enemy.w / 2);
           }
         }
 
@@ -349,19 +338,18 @@ export default function PlatformerCanvas() {
           setIsLevelComplete(true);
         }
 
-        const combatState: CombatRenderState | undefined = hasCombat
-          ? {
-              enemies,
-              cameraFlash,
-              shields,
-              maxShields,
-              cameraToastTimer,
-              polaroids,
-              hasCameraPickup: Boolean(level.cameraPickup),
-            }
-          : undefined;
+        const lunarState: LunarRenderState | undefined =
+          cameraSystem && shadowSystem
+            ? {
+                cameraSystem,
+                shadows: shadowSystem,
+                shields,
+                maxShields,
+                cameraToastTimer,
+              }
+            : undefined;
 
-        Renderer.draw(ctx, canvas, level, player, allCollected, camera, combatState);
+        Renderer.draw(ctx, canvas, level, player, allCollected, camera, lunarState);
       }
 
       animationId = requestAnimationFrame(gameLoop);

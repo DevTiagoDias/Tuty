@@ -18,8 +18,7 @@ export interface Collectible {
   collected: boolean;
 }
 
-export type LevelBiome = "roses" | "nordic";
-export type DragonKind = "terrible_terror" | "deadly_nadder" | "night_fury";
+export type LevelBiome = "roses" | "lunar_garden";
 
 export interface CameraPickupConfig {
   x: number;
@@ -28,30 +27,63 @@ export interface CameraPickupConfig {
   collected: boolean;
 }
 
-export interface EnemySpawnConfig {
-  id: string;
-  kind: DragonKind;
-  x: number;
-  y: number;
-  minX: number;
-  maxX: number;
-}
+export type LunarPlatformTileKind =
+  | "nine_slice"
+  | "block_a"
+  | "block_b"
+  | "block_c"
+  | "ledge_short"
+  | "ledge_med"
+  | "ledge_long"
+  | "ledge_flower"
+  | "ledge_grass"
+  | "island_sm"
+  | "island_md"
+  | "island_lg"
+  | "overhang"
+  | "ramp_up"
+  | "ramp_down"
+  | "bridge";
 
-export type PlatformStyle = "stone" | "bridge";
+export type PlatformSlope = "up" | "down";
 
 export interface PlatformConfig extends Rect {
-  style?: PlatformStyle;
+  tileKind?: LunarPlatformTileKind;
+  slope?: PlatformSlope;
 }
 
-export type NordicPropKind = "brazier_shield" | "weapon_rack" | "catapult";
+export type ShadowPropKind = "rock" | "crate" | "barrel" | "bush" | "signpost";
 
-export interface LevelPropConfig {
+export interface AmbushPropConfig {
   id: string;
-  kind: NordicPropKind;
+  kind: ShadowPropKind;
   /** Centro X do prop apoiado sobre a plataforma. */
   x: number;
   /** Topo Y da plataforma suporte (igual a plat.y). */
   y: number;
+  /** true = 100% garantido (ex.: primeiro prop tutorial logo após a câmera). */
+  guaranteed?: boolean;
+  flip?: boolean;
+}
+
+export type LunarDecorKind =
+  | "waterfall_wide"
+  | "waterfall_narrow"
+  | "mushrooms"
+  | "bush_small"
+  | "stalagmites"
+  | "roots"
+  | "stepping_stones";
+
+export interface LunarDecorConfig {
+  id: string;
+  kind: LunarDecorKind;
+  /** Centro X da decoração. */
+  x: number;
+  /** Base Y (apoio inferior) da decoração. */
+  y: number;
+  /** Altura opcional para cachoeiras verticais repetíveis. */
+  h?: number;
   flip?: boolean;
 }
 
@@ -71,8 +103,9 @@ export interface LevelConfig {
   platforms: PlatformConfig[];
   collectibles: Collectible[];
   cameraPickup?: CameraPickupConfig;
-  enemies?: EnemySpawnConfig[];
-  props?: LevelPropConfig[];
+  ambushProps?: AmbushPropConfig[];
+  lunarDecors?: LunarDecorConfig[];
+  sector2StartX?: number;
   maxShields?: number;
   rewardImage: string;
   memoryText: string;

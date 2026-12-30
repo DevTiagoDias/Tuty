@@ -5,10 +5,20 @@ import { Player } from "../entities/Player";
 import { AssetManager } from "./AssetManager";
 import { Camera2D } from "./Camera2D";
 import {
-  BERK_IMAGE_SRCS,
-  CombatRenderState,
-  NordicRenderer,
-} from "./NordicRenderer";
+  LUNAR_IMAGE_SRCS,
+  LunarGardenRenderer,
+} from "../fase5/LunarGardenRenderer";
+import { LunarTileset } from "../fase5/LunarTileset";
+import { CameraFlashSystem } from "../fase5/CameraFlashSystem";
+import { ShadowEnemySystem } from "../fase5/ShadowEnemySystem";
+
+export interface LunarRenderState {
+  cameraSystem: CameraFlashSystem;
+  shadows: ShadowEnemySystem;
+  shields: number;
+  maxShields: number;
+  cameraToastTimer: number;
+}
 
 /** Tamanho "lógico" da tela do jogo. O canvas pode ter mais pixels (ex.: 1600x800) para ficar nítido. */
 export const GAME_VIEW = { width: 800, height: 400 } as const;
@@ -107,7 +117,7 @@ export class Renderer {
     player: Player,
     allCollected: boolean,
     camera?: Camera2D,
-    combat?: CombatRenderState
+    lunar?: LunarRenderState
   ) {
     // ---- tempo (independe do FPS) ----
     const now = performance.now();
@@ -115,11 +125,11 @@ export class Renderer {
     this.lastNow = now;
     this.time += dt;
 
-    const isNordic = level.theme.biome === "nordic";
+    const isLunar = level.theme.biome === "lunar_garden";
 
     AssetManager.preload({
       sheets: [PLAYER_SRC, PROPS_SRC],
-      images: isNordic ? BERK_IMAGE_SRCS : [BG_RUINS_SRC, BG_ROSES_SRC],
+      images: isLunar ? LUNAR_IMAGE_SRCS : [BG_RUINS_SRC, BG_ROSES_SRC],
     });
 
     // ---- escala: o jogo sempre pensa em 800x400, o canvas pode ter mais pixels ----
@@ -142,9 +152,8 @@ export class Renderer {
     this.updateEffects(dt, level, player, allCollected);
 
     // 1. Cenário (fundo)
-    if (isNordic) {
-      NordicRenderer.drawBackground(ctx, camX, this.time, this.rs);
-      NordicRenderer.drawAmbientSnow(ctx, camX, this.time, false);
+    if (isLunar) {
+      LunarGardenRenderer.drawBackground(ctx, camX, this.time, this.rs);
     } else {
       this.drawBackground(ctx, camX, level);
       this.drawMidground(ctx, camX);
@@ -158,17 +167,21 @@ export class Renderer {
     const left = camX - 80;
     const right = camX + GAME_VIEW.width + 80;
 
+    if (isLunar && level.lunarDecors && level.lunarDecors.length > 0) {
+      LunarTileset.drawDecors(ctx, level.lunarDecors, left, right, this.time, this.rs);
+    }
+
     for (const plat of level.platforms) {
       if (plat.x + plat.w < left || plat.x > right) continue;
-      if (isNordic) {
-        NordicRenderer.drawPlatform(ctx, plat, this.rs, this.hash);
+      if (isLunar) {
+        LunarTileset.drawPlatform(ctx, plat, this.rs);
       } else {
         this.drawPlatform(ctx, plat, accent);
       }
     }
 
-    if (isNordic && level.props && level.props.length > 0) {
-      NordicRenderer.drawProps(ctx, level.props, left, right);
+    if (isLunar && lunar) {
+      lunar.shadows.drawProps(ctx, left, right, this.rs);
     }
 
     for (const item of level.collectibles) {
@@ -177,29 +190,32 @@ export class Renderer {
       this.drawCollectible(ctx, item.x, item.y + floatY, accent);
     }
 
-    if (level.cameraPickup && level.cameraPickup.x >= left && level.cameraPickup.x <= right) {
-      NordicRenderer.drawCameraPickup(ctx, level.cameraPickup, this.time, this.rs);
+    if (
+      isLunar &&
+      lunar &&
+      level.cameraPickup &&
+      level.cameraPickup.x >= left &&
+      level.cameraPickup.x <= right
+    ) {
+      lunar.cameraSystem.drawPickup(ctx, level.cameraPickup, this.time, this.rs);
     }
 
     this.drawGoal(ctx, level, allCollected, accent);
 
-    if (combat && combat.enemies.length > 0) {
-      NordicRenderer.drawDragons(ctx, combat.enemies, left, right, this.time, this.rs);
+    if (isLunar && lunar) {
+      lunar.shadows.drawShadows(ctx, left, right, this.rs);
     }
 
     this.drawPlayerShadow(ctx, player, level.platforms);
-    this.drawGhosts(ctx, player, combat);
-    this.drawPlayer(ctx, player, combat);
-    if (combat) {
-      NordicRenderer.drawPlayerCameraAndFlash(ctx, player, combat, this.rs);
-    }
+    this.drawGhosts(ctx, player, lunar);
+    this.drawPlayer(ctx, player, lunar);
     this.drawParticles(ctx, this.particles);
 
     ctx.restore();
 
-    // 3. Pétalas/Brasas em primeiro plano + vinheta
-    if (isNordic) {
-      NordicRenderer.drawAmbientSnow(ctx, camX, this.time, true);
+    // 3. Atmosfera em primeiro plano + vinheta
+    if (isLunar) {
+      LunarGardenRenderer.drawForegroundFireflies(ctx, camX, this.time);
     } else {
       this.drawAmbient(ctx, camX, this.frontPetals ?? (this.frontPetals = this.makeFront(9)), 0.7);
     }
@@ -207,8 +223,14 @@ export class Renderer {
 
     // 4. Interface
     this.drawHUD(ctx, level, player, allCollected, accent);
-    if (combat) {
-      NordicRenderer.drawScreenFlashAndCombatHUD(ctx, combat);
+    if (isLunar && lunar) {
+      lunar.cameraSystem.drawHudAndScreenFlash(
+        ctx,
+        lunar.shields,
+        lunar.maxShields,
+        lunar.cameraToastTimer,
+        this.rs
+      );
     }
   }
 
@@ -1425,11 +1447,11 @@ export class Renderer {
   private static drawGhosts(
     ctx: CanvasRenderingContext2D,
     player: Player,
-    combat?: CombatRenderState
+    lunar?: LunarRenderState
   ) {
     if (
-      combat?.cameraFlash.hasCamera &&
-      NordicRenderer.drawPlayerCameraGhosts(ctx, player, combat, this.rs)
+      lunar?.cameraSystem.hasCamera &&
+      lunar.cameraSystem.drawPlayerGhosts(ctx, player, this.rs)
     ) {
       return;
     }
@@ -1455,11 +1477,11 @@ export class Renderer {
   private static drawPlayer(
     ctx: CanvasRenderingContext2D,
     player: Player,
-    combat?: CombatRenderState
+    lunar?: LunarRenderState
   ) {
     if (
-      combat?.cameraFlash.hasCamera &&
-      NordicRenderer.drawPlayerWithCamera(ctx, player, combat, this.rs, this.time)
+      lunar?.cameraSystem.hasCamera &&
+      lunar.cameraSystem.drawPlayerWithCamera(ctx, player, this.time, this.rs)
     ) {
       return;
     }

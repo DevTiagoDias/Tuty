@@ -1,4 +1,4 @@
-import { Rect } from "../types/game.types";
+import type { PlatformConfig, Rect } from "../types/game.types";
 
 export const PHYSICS_CONFIG = {
   GRAVITY: 1800,       // pixels/s²
@@ -23,8 +23,21 @@ export class Physics {
     );
   }
 
-  static resolveHorizontalCollisions(entity: Rect, vx: number, platforms: Rect[]): number {
+  /** Retorna o Y da superfície caminhável de uma plataforma em rampa no ponto X. */
+  static getSlopeSurfaceY(plat: PlatformConfig, centerX: number): number {
+    const t = Math.max(0, Math.min(1, (centerX - plat.x) / Math.max(1, plat.w)));
+    return plat.slope === "up"
+      ? plat.y + (1 - t) * plat.h
+      : plat.y + t * plat.h;
+  }
+
+  static resolveHorizontalCollisions(
+    entity: Rect,
+    vx: number,
+    platforms: PlatformConfig[]
+  ): number {
     for (const plat of platforms) {
+      if (plat.slope) continue;
       if (this.checkAABB(entity, plat)) {
         if (vx > 0) {
           entity.x = plat.x - entity.w;
@@ -40,11 +53,24 @@ export class Physics {
   static resolveVerticalCollisions(
     entity: Rect,
     vy: number,
-    platforms: Rect[]
+    platforms: PlatformConfig[]
   ): { vy: number; isGrounded: boolean } {
     let isGrounded = false;
+    const cx = entity.x + entity.w / 2;
 
     for (const plat of platforms) {
+      if (plat.slope) {
+        if (cx < plat.x || cx > plat.x + plat.w) continue;
+        const surfaceY = this.getSlopeSurfaceY(plat, cx);
+        const feetY = entity.y + entity.h;
+        if (vy >= 0 && feetY >= surfaceY - 14 && feetY <= surfaceY + 20) {
+          entity.y = surfaceY - entity.h;
+          vy = 0;
+          isGrounded = true;
+        }
+        continue;
+      }
+
       if (this.checkAABB(entity, plat)) {
         if (vy > 0) {
           // Caindo sobre a plataforma

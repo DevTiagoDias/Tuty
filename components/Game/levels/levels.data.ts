@@ -1,4 +1,5 @@
 import type { LevelConfig } from "../types/game.types";
+import { LEVEL_5_LUNAR_GARDEN } from "../fase5/level5.data";
 
 export const LEVELS_DATA: LevelConfig[] = [
   {
@@ -123,69 +124,5 @@ export const LEVELS_DATA: LevelConfig[] = [
     rewardImage: "/images/foto4.jpg",
     memoryText: "Com toda minha alma por ti: EU TE AMO! Esse é apenas o nosso início ❤️",
   },
-  {
-    id: 5,
-    title: "Fase 5: Como Treinar o Nosso Dragão",
-    subtitle: "Nosso primeiro encontro na aldeia de Berk ao amanhecer",
-    worldWidth: 3340,
-    theme: {
-      background: "#14213d",
-      platform: "#f59e0b",
-      accent: "#fbbf24",
-      biome: "nordic",
-    },
-    spawn: { x: 50, y: 280 },
-    maxShields: 3,
-    cameraPickup: { x: 390, y: 248, radius: 18, collected: false },
-    goal: { x: 3260, y: 120, w: 36, h: 50 },
-    platforms: [
-      // Zona 1 — Cais / Chegada (x: 0..860)
-      { x: 0, y: 345, w: 250, h: 18, style: "stone" },
-      { x: 310, y: 295, w: 210, h: 18, style: "stone" },
-      { x: 580, y: 330, w: 280, h: 18, style: "stone" },
-      // Zona 2 — Pátio de Defesa (x: 925..2230)
-      { x: 925, y: 270, w: 180, h: 18, style: "bridge" },
-      { x: 1165, y: 215, w: 230, h: 18, style: "stone" },
-      { x: 1455, y: 290, w: 270, h: 18, style: "stone" },
-      { x: 1790, y: 235, w: 190, h: 18, style: "bridge" },
-      { x: 2040, y: 180, w: 190, h: 18, style: "stone" },
-      // Zona 3 — Penhascos do Fúria da Noite (x: 2300..3340)
-      { x: 2300, y: 275, w: 165, h: 18, style: "stone" },
-      { x: 2530, y: 225, w: 145, h: 18, style: "stone" },
-      { x: 2740, y: 295, w: 180, h: 18, style: "stone" },
-      { x: 2985, y: 230, w: 120, h: 18, style: "stone" },
-      { x: 3165, y: 170, w: 175, h: 18, style: "stone" },
-    ],
-    props: [
-      // Zona 1 — apenas 1 braseiro próximo ao pedestal da câmera (x=390 livre)
-      { id: "p-z1-brazier", kind: "brazier_shield", x: 478, y: 295, flip: true },
-      // Zona 2 — setor defensivo viking (suporte de armas, braseiro e catapultas)
-      { id: "p-z2-rack-1", kind: "weapon_rack", x: 1225, y: 215 },
-      { id: "p-z2-brazier-1", kind: "brazier_shield", x: 1278, y: 215 },
-      { id: "p-z2-catapult-1", kind: "catapult", x: 1525, y: 290 },
-      { id: "p-z2-rack-2", kind: "weapon_rack", x: 1655, y: 290, flip: true },
-      { id: "p-z2-catapult-2", kind: "catapult", x: 2155, y: 180, flip: true },
-      // Zona 3 — apenas 2 braseiros isolados (sem móveis militares)
-      { id: "p-z3-brazier-1", kind: "brazier_shield", x: 2636, y: 225 },
-      { id: "p-z3-brazier-2", kind: "brazier_shield", x: 3198, y: 170 },
-    ],
-    collectibles: [
-      { id: "5-1", x: 760, y: 295, radius: 14, collected: false },
-      { id: "5-2", x: 1345, y: 180, radius: 14, collected: false },
-      { id: "5-3", x: 1590, y: 245, radius: 14, collected: false },
-      { id: "5-4", x: 2585, y: 185, radius: 14, collected: false },
-      { id: "5-5", x: 3045, y: 192, radius: 14, collected: false },
-    ],
-    enemies: [
-      { id: "d-1", kind: "deadly_nadder", x: 700, y: 296, minX: 605, maxX: 835 },
-      { id: "d-2", kind: "deadly_nadder", x: 1295, y: 181, minX: 1185, maxX: 1368 },
-      { id: "d-3", kind: "deadly_nadder", x: 1600, y: 256, minX: 1475, maxX: 1700 },
-      { id: "d-4", kind: "night_fury", x: 1860, y: 145, minX: 1720, maxX: 2040 },
-      { id: "d-5", kind: "night_fury", x: 2470, y: 138, minX: 2300, maxX: 2660 },
-      { id: "d-6", kind: "night_fury", x: 2860, y: 162, minX: 2710, maxX: 3085 },
-    ],
-    rewardImage: "/images/foto3.jpg",
-    memoryText:
-      "Do friozinho na barriga no shopping direto pra sessão de Como Treinar o Seu Dragão: nosso primeiro encontro já parecia cena de filme, e cada momento contigo desde aquele dia é a minha aventura favorita ❤️",
-  },
+  LEVEL_5_LUNAR_GARDEN,
 ];
